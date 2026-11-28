@@ -56,6 +56,76 @@
 	flex-shrink: 0;
 }
 
+.shanuman-va-wl-header-logo {
+	max-height: 38px;
+	max-width: 140px;
+	width: auto;
+	height: auto;
+	object-fit: contain;
+	border-radius: 6px;
+	flex-shrink: 0;
+	display: block;
+}
+
+.shanuman-va-wl-toggle-card {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 14px;
+	flex-wrap: wrap;
+	background: var(--sva-surface);
+	border: 1px solid var(--sva-border);
+	border-radius: 12px;
+	padding: 14px 18px;
+	margin-bottom: 14px;
+}
+
+.shanuman-va-wl-switch {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+	font-weight: 700;
+	color: var(--sva-ink);
+	cursor: pointer;
+}
+
+.shanuman-va-wl-input {
+	width: 100%;
+	border: 1px solid #cbd5e1 !important;
+	border-radius: 8px !important;
+	padding: 7px 10px !important;
+	font-size: 13px !important;
+	color: var(--sva-ink) !important;
+	background: #ffffff !important;
+	box-shadow: none !important;
+	min-height: 36px !important;
+	margin: 0 !important;
+}
+
+.shanuman-va-wl-input:focus {
+	outline: none !important;
+	border-color: var(--sva-primary) !important;
+	box-shadow: 0 0 0 2px rgba(34, 113, 177, 0.16) !important;
+}
+
+.shanuman-va-wl-logo-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.shanuman-va-wl-logo-preview {
+	max-height: 34px;
+	max-width: 120px;
+	border-radius: 6px;
+	border: 1px solid var(--sva-border);
+	background: #ffffff;
+	padding: 3px;
+	object-fit: contain;
+}
+
 .shanuman-va-page-header h1 {
 	margin: 0 !important;
 	padding: 0 !important;

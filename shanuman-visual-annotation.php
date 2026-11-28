@@ -154,20 +154,29 @@ class Shanuman_Visual_Annotation {
         $first_name    = ! empty( $current_user->first_name )
             ? $current_user->first_name
             : ( ! empty( $current_user->display_name ) ? explode( ' ', trim( $current_user->display_name ) )[0] : '' );
+        $header_logo_html = apply_filters(
+            'shanuman_va_header_brand_logo_html',
+            '<span class="shanuman-va-header-pin" aria-hidden="true"></span>'
+        );
+        $default_badge = 'Core v1.0.6' . ( class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : '' );
+        $version_badge = apply_filters( 'shanuman_va_header_version_badge', $default_badge );
+        $dashboard_sub = apply_filters( 'shanuman_va_dashboard_subtitle', 'Here are your items for today.' );
         ?>
         <div class="wrap shanuman-va-admin-wrap">
             <div class="shanuman-va-page-header">
                 <div class="shanuman-va-header-brand">
-                    <span class="shanuman-va-header-pin" aria-hidden="true"></span>
+                    <?php echo wp_kses_post( $header_logo_html ); ?>
                     <div>
                         <h1><?php echo $first_name ? 'Hello, ' . esc_html( $first_name ) . '!' : 'Welcome back!'; ?></h1>
-                        <p>Here are your items for today.</p>
+                        <p><?php echo esc_html( $dashboard_sub ); ?></p>
                     </div>
                 </div>
-                <span class="shanuman-va-version-pill">
-                    <span class="shanuman-va-version-dot"></span>
-                    Core v1.0.6<?php echo class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : ''; ?>
-                </span>
+                <?php if ( '' !== trim( (string) $version_badge ) ) : ?>
+                    <span class="shanuman-va-version-pill">
+                        <span class="shanuman-va-version-dot"></span>
+                        <?php echo esc_html( $version_badge ); ?>
+                    </span>
+                <?php endif; ?>
             </div>
 
             <div id="shanuman-va-admin-app"><p>Loading dashboard...</p></div>
@@ -699,9 +708,11 @@ class Shanuman_Visual_Annotation {
     }
 
     public function register_admin_menu() {
+        $page_title = (string) apply_filters( 'shanuman_va_menu_page_title', 'Shanuman Annotations' );
+        $menu_title = (string) apply_filters( 'shanuman_va_menu_title', 'Annotations' );
         add_menu_page(
-            'Shanuman Annotations',
-            'Annotations',
+            $page_title,
+            $menu_title,
             'edit_posts',
             'shanuman-visual-annotations',
             [ $this, 'render_admin_dashboard_content' ],
@@ -714,9 +725,10 @@ class Shanuman_Visual_Annotation {
         if ( ! current_user_can( 'edit_posts' ) ) {
             return;
         }
+        $widget_title = (string) apply_filters( 'shanuman_va_dashboard_widget_title', 'Shanuman Visual Annotation' );
         wp_add_dashboard_widget(
             'shanuman_va_dashboard_widget',
-            'Shanuman Visual Annotation',
+            $widget_title,
             [ $this, 'render_wp_dashboard_widget' ]
         );
     }
