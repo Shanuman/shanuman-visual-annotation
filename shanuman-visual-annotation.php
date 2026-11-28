@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Shanuman Visual Annotation
  * Plugin URI: https://wordpress.org/plugins/shanuman-visual-annotation/
- * Description: A lightweight visual feedback and annotation tool for WordPress.
- * Version: 1.0.5
+ * Description: Visual website feedback, client review & bug reporting for WordPress. Pin frontend comments onto any element with threaded replies & priority flags.
+ * Version: 1.0.6
  * Author: Shanuman
  * Author URI:
  * Text Domain: shanuman-visual-annotation
@@ -19,6 +19,12 @@ class Shanuman_Visual_Annotation {
 
     private static $instance = null;
 
+    const MAX_ACTIVITY_LOG_ENTRIES = 1500;
+    const MAX_TEXT_LENGTH          = 5000;
+    const MAX_XPATH_LENGTH         = 1000;
+    const MAX_URL_LENGTH           = 500;
+    const MAX_TITLE_LENGTH         = 300;
+
     public static function get_instance() {
         if ( null === self::$instance ) {
             self::$instance = new self();
@@ -31,6 +37,7 @@ class Shanuman_Visual_Annotation {
         add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_frontend_assets' ] );
         add_action( 'rest_api_init', [ $this, 'register_api_endpoints' ] );
         add_action( 'admin_menu', [ $this, 'register_admin_menu' ] );
+        add_action( 'wp_dashboard_setup', [ $this, 'register_wp_dashboard_widget' ] );
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_admin_assets' ] );
         add_action( 'admin_init', [ $this, 'handle_reset_action' ] );
         add_action( 'transition_post_status', [ $this, 'log_post_status_change' ], 10, 3 );
@@ -44,20 +51,66 @@ class Shanuman_Visual_Annotation {
         return array_merge( $custom_links, $links );
     }
 
+    private function format_user_display_name( $user ) {
+        if ( ! $user || empty( $user->ID ) ) {
+            return '';
+        }
+        $first = trim( (string) $user->first_name );
+        $last  = trim( (string) $user->last_name );
+        $full  = trim( $first . ' ' . $last );
+        if ( '' !== $full ) {
+            return $full;
+        }
+        if ( ! empty( $user->display_name ) ) {
+            return (string) $user->display_name;
+        }
+        if ( ! empty( $user->nickname ) ) {
+            return (string) $user->nickname;
+        }
+        return (string) $user->user_login;
+    }
+
+    private function get_current_actor_name( $request = null ) {
+        $current_user = wp_get_current_user();
+        if ( $current_user && $current_user->ID ) {
+            return $this->format_user_display_name( $current_user );
+        }
+        return apply_filters( 'shanuman_va_guest_author_name', 'Guest Reviewer', $request );
+    }
+
+    private function format_log_text( $text ) {
+        return trim( (string) preg_replace( '/\s+/', ' ', (string) $text ) );
+    }
+
+    private function text_length( $text ) {
+        return function_exists( 'mb_strlen' ) ? mb_strlen( $text, 'UTF-8' ) : strlen( $text );
+    }
+
+    private function truncate_text( $text, $max_len ) {
+        if ( $this->text_length( $text ) <= $max_len ) {
+            return $text;
+        }
+        return function_exists( 'mb_substr' ) ? mb_substr( $text, 0, $max_len, 'UTF-8' ) : substr( $text, 0, $max_len );
+    }
+
     public function log_action( $message ) {
-        $logs      = get_option( 'shanuman_va_activity_log', [] );
+        $logs = get_option( 'shanuman_va_activity_log', [] );
+        if ( ! is_array( $logs ) ) {
+            $logs = [];
+        }
         $timestamp = current_time( 'Y-m-d H:i:s' );
         array_unshift( $logs, "[{$timestamp}] {$message}" );
+        if ( count( $logs ) > self::MAX_ACTIVITY_LOG_ENTRIES ) {
+            $logs = array_slice( $logs, 0, self::MAX_ACTIVITY_LOG_ENTRIES );
+        }
         update_option( 'shanuman_va_activity_log', $logs, false );
     }
 
     public function log_post_status_change( $new_status, $old_status, $post ) {
         if ( $post->post_type !== 'shanuman_pin' ) return;
-        if ( $old_status === 'new' && $new_status === 'publish' ) {
-            $snippet = wp_trim_words( $post->post_content, 8, '...' );
-            $this->log_action( "New feedback thread created (#{$post->ID}): \"{$snippet}\"" );
-        } elseif ( $old_status === 'publish' && $new_status === 'trash' ) {
-            $this->log_action( "Feedback thread deleted (#{$post->ID})." );
+        if ( $old_status === 'publish' && $new_status === 'trash' ) {
+            $actor = $this->get_current_actor_name();
+            $this->log_action( "Feedback thread trashed (#{$post->ID}) by {$actor}." );
         }
     }
 
@@ -78,7 +131,8 @@ class Shanuman_Visual_Annotation {
                 update_option( 'shanuman_va_activity_log', [], false );
                 do_action( 'shanuman_va_after_plugin_reset' );
 
-                $this->log_action( 'Plugin data wiped and factory reset executed by administrator.' );
+                $actor = $this->get_current_actor_name();
+                $this->log_action( "Plugin data wiped and factory reset executed by {$actor}." );
                 add_settings_error( 'shanuman_va_messages', 'shanuman_va_reset_success', 'All annotations, settings, and feedback threads have been permanently wiped.', 'updated' );
             }
         }
@@ -96,56 +150,76 @@ class Shanuman_Visual_Annotation {
         $current_page  = isset( $_GET['log_page'] ) ? max( 1, min( $total_pages, absint( $_GET['log_page'] ) ) ) : 1;
         $offset        = ( $current_page - 1 ) * $per_page;
         $paged_logs    = array_slice( $activity_logs, $offset, $per_page );
+        $current_user  = wp_get_current_user();
+        $first_name    = ! empty( $current_user->first_name )
+            ? $current_user->first_name
+            : ( ! empty( $current_user->display_name ) ? explode( ' ', trim( $current_user->display_name ) )[0] : '' );
         ?>
-        <div class="wrap">
-            <h1>Shanuman Visual Annotation</h1>
-            <p>Manage and review all client feedback and annotation threads left across your website.</p>
-            
+        <div class="wrap shanuman-va-admin-wrap">
+            <div class="shanuman-va-page-header">
+                <div class="shanuman-va-header-brand">
+                    <span class="shanuman-va-header-pin" aria-hidden="true"></span>
+                    <div>
+                        <h1><?php echo $first_name ? 'Hello, ' . esc_html( $first_name ) . '!' : 'Welcome back!'; ?></h1>
+                        <p>Here are your items for today.</p>
+                    </div>
+                </div>
+                <span class="shanuman-va-version-pill">
+                    <span class="shanuman-va-version-dot"></span>
+                    Core v1.0.6<?php echo class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : ''; ?>
+                </span>
+            </div>
+
             <div id="shanuman-va-admin-app"><p>Loading dashboard...</p></div>
 
-            <hr style="margin: 40px 0 20px 0;" />
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <h2>Activity Log (View-Only)</h2>
-                <?php do_action( 'shanuman_va_activity_log_header' ); ?>
-            </div>
-            <div style="background: #fff; border: 1px solid #ccd0d4; padding: 12px; max-height: 250px; overflow-y: auto; font-family: monospace; font-size: 12px; line-height: 1.5; box-shadow: inset 0 1px 2px rgba(0,0,0,0.07); margin-top: 10px;">
-                <?php if ( empty( $paged_logs ) ) : ?>
-                    <span style="color: #646970;">No activity logged yet.</span>
-                <?php else : ?>
-                    <?php foreach ( $paged_logs as $log ) : ?>
-                        <div style="padding: 2px 0; border-bottom: 1px solid #f0f0f1;"><?php echo esc_html( $log ); ?></div>
-                    <?php endforeach; ?>
+            <div class="shanuman-va-section-card">
+                <div class="shanuman-va-section-head">
+                    <h2>Activity Log (View-Only)</h2>
+                    <?php do_action( 'shanuman_va_activity_log_header' ); ?>
+                </div>
+                <div class="shanuman-va-log-box">
+                    <?php if ( empty( $paged_logs ) ) : ?>
+                        <span style="color: #64748b;">No activity logged yet.</span>
+                    <?php else : ?>
+                        <?php foreach ( $paged_logs as $log ) : ?>
+                            <div class="shanuman-va-log-entry"><?php echo esc_html( $log ); ?></div>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
+
+                <?php if ( $total_pages > 1 ) : ?>
+                    <div class="tablenav bottom shanuman-va-log-pagination" style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; height: auto;">
+                        <div class="displaying-num" style="color: #64748b; font-size: 12px;">
+                            <?php echo esc_html( sprintf( 'Showing %d–%d of %d entries', $offset + 1, min( $offset + $per_page, $total_logs ), $total_logs ) ); ?>
+                        </div>
+                        <div class="tablenav-pages" style="display: flex; gap: 6px; align-items: center;">
+                            <?php if ( $current_page > 1 ) : ?>
+                                <a class="shanuman-va-btn shanuman-va-btn-sm" href="<?php echo esc_url( add_query_arg( 'log_page', $current_page - 1 ) ); ?>">&laquo; Previous</a>
+                            <?php endif; ?>
+                            <span style="font-size: 12px; padding: 0 6px; color: #475569;">
+                                Page <?php echo esc_html( $current_page ); ?> of <?php echo esc_html( $total_pages ); ?>
+                            </span>
+                            <?php if ( $current_page < $total_pages ) : ?>
+                                <a class="shanuman-va-btn shanuman-va-btn-sm" href="<?php echo esc_url( add_query_arg( 'log_page', $current_page + 1 ) ); ?>">Next &raquo;</a>
+                            <?php endif; ?>
+                        </div>
+                    </div>
                 <?php endif; ?>
             </div>
 
-            <?php if ( $total_pages > 1 ) : ?>
-                <div class="tablenav bottom" style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
-                    <div class="displaying-num" style="color: #646970; font-size: 12px;">
-                        <?php echo esc_html( sprintf( 'Showing %d–%d of %d entries', $offset + 1, min( $offset + $per_page, $total_logs ), $total_logs ) ); ?>
+            <?php if ( current_user_can( 'manage_options' ) ) : ?>
+                <div class="shanuman-va-section-card shanuman-va-danger-card">
+                    <div class="shanuman-va-section-head" style="margin-bottom: 8px;">
+                        <h2 style="color: #991b1b !important;">Danger Zone / Reset Plugin</h2>
                     </div>
-                    <div class="tablenav-pages" style="display: flex; gap: 6px; align-items: center;">
-                        <?php if ( $current_page > 1 ) : ?>
-                            <a class="button small" href="<?php echo esc_url( add_query_arg( 'log_page', $current_page - 1 ) ); ?>">&laquo; Previous</a>
-                        <?php endif; ?>
-                        <span style="font-size: 12px; padding: 0 6px;">
-                            Page <?php echo esc_html( $current_page ); ?> of <?php echo esc_html( $total_pages ); ?>
-                        </span>
-                        <?php if ( $current_page < $total_pages ) : ?>
-                            <a class="button small" href="<?php echo esc_url( add_query_arg( 'log_page', $current_page + 1 ) ); ?>">Next &raquo;</a>
-                        <?php endif; ?>
-                    </div>
+                    <p style="margin: 0 0 14px; color: #64748b; font-size: 13px;">Permanently delete all annotation records, activity logs, and Pro settings. This action cannot be undone.</p>
+                    <form method="post" action="" onsubmit="return confirm('Are you absolutely sure you want to wipe all annotation records and logs? This cannot be undone.');">
+                        <?php wp_nonce_field( 'shanuman_va_reset_action_nonce', 'shanuman_va_reset_nonce' ); ?>
+                        <input type="hidden" name="shanuman_va_reset_plugin_submit" value="true" />
+                        <button type="submit" name="shanuman_va_reset_btn" class="shanuman-va-btn shanuman-va-btn-danger">Delete All Data &amp; Reset Plugin</button>
+                    </form>
                 </div>
             <?php endif; ?>
-
-		<?php if ( current_user_can( 'manage_options' ) ) : ?>
-            <hr style="margin: 40px 0 20px 0;" />
-            <h2>Danger Zone / Reset Plugin</h2>
-            <form method="post" action="" onsubmit="return confirm('Are you absolutely sure you want to wipe all annotation records and logs? This cannot be undone.');">
-                <?php wp_nonce_field( 'shanuman_va_reset_action_nonce', 'shanuman_va_reset_nonce' ); ?>
-                <input type="hidden" name="shanuman_va_reset_plugin_submit" value="true" />
-                <?php submit_button( 'Delete All Data & Reset Plugin', 'delete', 'shanuman_va_reset_btn', false ); ?>
-            </form>
-        <?php endif; ?>
         </div>
         <?php
     }
@@ -158,7 +232,7 @@ class Shanuman_Visual_Annotation {
             'exclude_from_search' => true,
             'publicly_queryable'  => false,
             'supports'            => [ 'title', 'editor', 'author' ],
-            'show_in_rest'        => true,
+            'show_in_rest'        => false,
         ] );
 
         $meta_keys = apply_filters( 'shanuman_va_registered_meta_keys', [
@@ -177,13 +251,16 @@ class Shanuman_Visual_Annotation {
             register_post_meta( 'shanuman_pin', $key, [
                 'type'         => $type,
                 'single'       => true,
-                'show_in_rest' => true,
+                'show_in_rest' => false,
             ] );
         }
     }
 
     public function api_permission_check( $request ) {
         $has_access = apply_filters( 'shanuman_va_api_permission', current_user_can( 'edit_posts' ), $request );
+        if ( is_wp_error( $has_access ) ) {
+            return $has_access;
+        }
         if ( ! $has_access ) return false;
 
         $pin_id = $request->get_param( 'id' );
@@ -283,6 +360,20 @@ class Shanuman_Visual_Annotation {
         do_action( 'shanuman_va_register_rest_routes', $namespace, $route, $this );
     }
 
+    public static function normalize_priority( $raw ) {
+        $val = strtolower( trim( (string) $raw ) );
+        if ( 'true' === $val || 'high' === $val ) {
+            return 'high';
+        }
+        if ( 'medium' === $val ) {
+            return 'medium';
+        }
+        if ( 'low' === $val ) {
+            return 'low';
+        }
+        return 'none';
+    }
+
     public function get_annotations( $request ) {
         $meta_query    = [];
         $show_resolved = $request->get_param( 'show_resolved' ) === 'true';
@@ -316,21 +407,35 @@ class Shanuman_Visual_Annotation {
 
 		foreach ( $annotations as $post ) {
 			$replies = get_post_meta( $post->ID, '_shanuman_va_replies', true ) ?: [];
-			$author  = get_userdata( $post->post_author );
+			if ( is_array( $replies ) ) {
+				foreach ( $replies as $idx => $rep ) {
+					$rep_uid = isset( $rep['user_id'] ) ? (int) $rep['user_id'] : 0;
+					if ( $rep_uid > 0 ) {
+						$rep_user = get_userdata( $rep_uid );
+						if ( $rep_user ) {
+							$replies[ $idx ]['author_name'] = $this->format_user_display_name( $rep_user );
+						}
+					}
+					if ( isset( $rep['content'] ) ) {
+						$replies[ $idx ]['content'] = html_entity_decode( (string) $rep['content'], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+					}
+				}
+			}
+			$author = get_userdata( $post->post_author );
 
 			$guest_name = get_post_meta( $post->ID, '_shanuman_va_guest_name', true );
 			if ( empty( $guest_name ) ) {
 				$guest_name = 'Guest Reviewer';
 			}
 
-			$author_name = $author ? $author->display_name : ( get_post_meta( $post->ID, '_shanuman_va_guest_name', true ) ?: 'Guest Reviewer' );
+			$author_name = $author ? $this->format_user_display_name( $author ) : $guest_name;
 
 			$item = [
 				'id'          => $post->ID,
 				'author_id'   => (int) $post->post_author,
 				'author_name' => $author_name,
 				'date'        => mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $post->post_date ),
-				'comment'     => $post->post_content,
+				'comment'     => html_entity_decode( (string) $post->post_content, ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 				'replies'     => $replies,
 				'seen_by'     => get_post_meta( $post->ID, '_shanuman_va_seen_by', true ) ?: [], // <-- NEW
 				'xpath'       => get_post_meta( $post->ID, '_shanuman_va_target_xpath', true ),
@@ -339,7 +444,9 @@ class Shanuman_Visual_Annotation {
 				'url'         => get_post_meta( $post->ID, '_shanuman_va_url', true ),
 				'page_title'  => get_post_meta( $post->ID, '_shanuman_va_page_title', true ),
 				'status'      => get_post_meta( $post->ID, '_shanuman_va_status', true ),
-				'flagged'     => get_post_meta( $post->ID, '_shanuman_va_flagged', true ) === 'true',
+				'priority'    => self::normalize_priority( get_post_meta( $post->ID, '_shanuman_va_flagged', true ) ),
+				'flagged'     => 'none' !== self::normalize_priority( get_post_meta( $post->ID, '_shanuman_va_flagged', true ) ),
+				'env'         => get_post_meta( $post->ID, '_shanuman_va_env_meta', true ) ?: null,
 			];
 
 			$data[] = apply_filters( 'shanuman_va_annotation_response_item', $item, $post );
@@ -349,12 +456,19 @@ class Shanuman_Visual_Annotation {
     }
 
     public function create_annotation( $request ) {
-        $comment    = sanitize_textarea_field( $request->get_param( 'comment' ) );
-        $xpath      = sanitize_text_field( $request->get_param( 'xpath' ) );
+        $comment    = sanitize_textarea_field( (string) $request->get_param( 'comment' ) );
+        $xpath      = $this->truncate_text( sanitize_text_field( (string) $request->get_param( 'xpath' ) ), self::MAX_XPATH_LENGTH );
         $percentX   = floatval( $request->get_param( 'percentX' ) );
         $percentY   = floatval( $request->get_param( 'percentY' ) );
-        $url        = sanitize_text_field( $request->get_param( 'url' ) );
-        $page_title = sanitize_text_field( $request->get_param( 'page_title' ) );
+        $url        = $this->truncate_text( sanitize_text_field( (string) $request->get_param( 'url' ) ), self::MAX_URL_LENGTH );
+        $page_title = $this->truncate_text( sanitize_text_field( (string) $request->get_param( 'page_title' ) ), self::MAX_TITLE_LENGTH );
+
+        if ( '' === trim( $comment ) ) {
+            return new \WP_Error( 'empty_comment', 'Feedback comment cannot be empty.', [ 'status' => 400 ] );
+        }
+        if ( $this->text_length( $comment ) > self::MAX_TEXT_LENGTH ) {
+            return new \WP_Error( 'comment_too_long', 'Feedback comment cannot exceed 5,000 characters.', [ 'status' => 400 ] );
+        }
 
         $post_id = wp_insert_post( [
             'post_title'   => 'Pin on ' . wp_date( 'M j, Y H:i' ),
@@ -377,7 +491,25 @@ class Shanuman_Visual_Annotation {
         update_post_meta( $post_id, '_shanuman_va_flagged', 'false' );
 		update_post_meta( $post_id, '_shanuman_va_seen_by', [ get_current_user_id() ] ); // NEW
 
+        $raw_env = $request->get_param( 'env' );
+        if ( is_array( $raw_env ) ) {
+            $env_meta = [
+                'device'   => $this->truncate_text( sanitize_text_field( (string) ( $raw_env['device'] ?? '' ) ), 16 ),
+                'viewport' => $this->truncate_text( sanitize_text_field( (string) ( $raw_env['viewport'] ?? '' ) ), 24 ),
+                'browser'  => $this->truncate_text( sanitize_text_field( (string) ( $raw_env['browser'] ?? '' ) ), 24 ),
+                'os'       => $this->truncate_text( sanitize_text_field( (string) ( $raw_env['os'] ?? '' ) ), 24 ),
+            ];
+            if ( '' !== $env_meta['viewport'] || '' !== $env_meta['browser'] ) {
+                update_post_meta( $post_id, '_shanuman_va_env_meta', $env_meta );
+            }
+        }
+
         do_action( 'shanuman_va_after_create_annotation', $post_id, $request );
+
+        $actor        = $this->get_current_actor_name( $request );
+        $full_comment = $this->format_log_text( $comment );
+        $page_ref     = $url ? " on {$url}" : '';
+        $this->log_action( "New feedback thread created (#{$post_id}) by {$actor}{$page_ref}: \"{$full_comment}\"" );
 
         return rest_ensure_response( [ 'success' => true, 'id' => $post_id ] );
     }
@@ -385,12 +517,16 @@ class Shanuman_Visual_Annotation {
     public function approve_annotation( $request ) {
         $post_id = absint( $request->get_param( 'id' ) );
         update_post_meta( $post_id, '_shanuman_va_status', 'approved' );
+        $actor = $this->get_current_actor_name( $request );
+        $this->log_action( "Pin #{$post_id} approved by {$actor}." );
         return rest_ensure_response( [ 'success' => true ] );
     }
 
     public function reopen_annotation( $request ) {
         $post_id = absint( $request->get_param( 'id' ) );
         update_post_meta( $post_id, '_shanuman_va_status', 'reopened' );
+        $actor = $this->get_current_actor_name( $request );
+        $this->log_action( "Pin #{$post_id} reopened by {$actor}." );
         return rest_ensure_response( [ 'success' => true ] );
     }
 
@@ -401,40 +537,63 @@ class Shanuman_Visual_Annotation {
             return new \WP_Error( 'invalid_id', 'Invalid ID.', [ 'status' => 404 ] );
         }
 
-        $current = get_post_meta( $post_id, '_shanuman_va_flagged', true );
-        $new_val = $current === 'true' ? 'false' : 'true';
-        update_post_meta( $post_id, '_shanuman_va_flagged', $new_val );
+        $current = self::normalize_priority( get_post_meta( $post_id, '_shanuman_va_flagged', true ) );
+        $cycle   = [
+            'none'   => 'high',
+            'high'   => 'medium',
+            'medium' => 'low',
+            'low'    => 'none',
+        ];
+        $next    = isset( $cycle[ $current ] ) ? $cycle[ $current ] : 'none';
+        update_post_meta( $post_id, '_shanuman_va_flagged', $next );
 
-        return rest_ensure_response( [ 'success' => true, 'flagged' => $new_val === 'true' ] );
+        return rest_ensure_response( [
+            'success'  => true,
+            'priority' => $next,
+            'flagged'  => 'none' !== $next,
+        ] );
     }
 
     public function add_annotation_reply( $request ) {
-        $pin_id       = (int) $request['id'];
-        $reply_text   = sanitize_textarea_field( $request->get_param( 'reply' ) );
+        $pin_id     = (int) $request['id'];
+        $reply_text = sanitize_textarea_field( (string) $request->get_param( 'reply' ) );
+        if ( '' === trim( $reply_text ) ) {
+            return new \WP_Error( 'empty_reply', 'Reply cannot be empty.', [ 'status' => 400 ] );
+        }
+        if ( $this->text_length( $reply_text ) > self::MAX_TEXT_LENGTH ) {
+            return new \WP_Error( 'reply_too_long', 'Reply cannot exceed 5,000 characters.', [ 'status' => 400 ] );
+        }
         $current_user = wp_get_current_user();
-        $author_name  = $current_user->ID ? $current_user->display_name : apply_filters( 'shanuman_va_guest_author_name', 'Guest Reviewer', $request );
+        $author_name  = $current_user->ID ? $this->format_user_display_name( $current_user ) : apply_filters( 'shanuman_va_guest_author_name', 'Guest Reviewer', $request );
 
         $replies   = get_post_meta( $pin_id, '_shanuman_va_replies', true ) ?: [];
         $new_reply = [
             'id'          => uniqid( 'reply_' ),
             'author_name' => $author_name,
-            'user_id'     => $current_user->ID,
+            'user_id'     => (int) $current_user->ID,
             'content'     => $reply_text,
             'date'        => mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), current_time( 'mysql' ) ),
+            'seen_by'     => [ (int) $current_user->ID ],
         ];
         $replies[] = $new_reply;
         update_post_meta( $pin_id, '_shanuman_va_replies', $replies );
 
-        $reply_snippet = wp_trim_words( $reply_text, 8, '...' );
-        $this->log_action( "Reply added to pin #{$pin_id} by {$author_name}: \"{$reply_snippet}\"" );
+        $full_reply = $this->format_log_text( $reply_text );
+        $this->log_action( "Reply added to pin #{$pin_id} by {$author_name}: \"{$full_reply}\"" );
 
         return rest_ensure_response( [ 'success' => true, 'replies' => $replies ] );
     }
 
     public function update_annotation_reply( $request ) {
-        $pin_id          = (int) $request->get_param( 'id' );
-        $reply_id        = sanitize_text_field( trim( $request->get_param( 'reply_id' ) ) );
-        $new_text        = sanitize_textarea_field( $request->get_param( 'reply' ) );
+        $pin_id   = (int) $request->get_param( 'id' );
+        $reply_id = sanitize_text_field( trim( (string) $request->get_param( 'reply_id' ) ) );
+        $new_text = sanitize_textarea_field( (string) $request->get_param( 'reply' ) );
+        if ( '' === trim( $new_text ) ) {
+            return new \WP_Error( 'empty_reply', 'Reply cannot be empty.', [ 'status' => 400 ] );
+        }
+        if ( $this->text_length( $new_text ) > self::MAX_TEXT_LENGTH ) {
+            return new \WP_Error( 'reply_too_long', 'Reply cannot exceed 5,000 characters.', [ 'status' => 400 ] );
+        }
         $replies         = get_post_meta( $pin_id, '_shanuman_va_replies', true ) ?: [];
         $current_user_id = get_current_user_id();
 
@@ -450,6 +609,9 @@ class Shanuman_Visual_Annotation {
                 $replies[ $index ]['is_edited'] = true;
                 $replies[ $index ]['seen_by']   = [ $current_user_id ];
                 update_post_meta( $pin_id, '_shanuman_va_replies', $replies );
+                $actor      = $this->get_current_actor_name( $request );
+                $full_reply = $this->format_log_text( $new_text );
+                $this->log_action( "Reply edited on pin #{$pin_id} by {$actor}: \"{$full_reply}\"" );
                 return rest_ensure_response( [ 'success' => true, 'replies' => $replies ] );
             }
         }
@@ -479,6 +641,8 @@ class Shanuman_Visual_Annotation {
         if ( ! $deleted ) return new \WP_Error( 'not_found', 'Reply not found.', [ 'status' => 404 ] );
 
         update_post_meta( $pin_id, '_shanuman_va_replies', $updated_replies );
+        $actor = $this->get_current_actor_name( $request );
+        $this->log_action( "Reply deleted on pin #{$pin_id} by {$actor}." );
         return rest_ensure_response( [ 'success' => true, 'replies' => $updated_replies ] );
     }
 	
@@ -520,7 +684,17 @@ class Shanuman_Visual_Annotation {
 
     public function delete_annotation( $request ) {
         $post_id = absint( $request->get_param( 'id' ) );
+        $post    = get_post( $post_id );
+        if ( ! $post || 'shanuman_pin' !== $post->post_type ) {
+            return new \WP_Error( 'not_found', 'Annotation not found.', [ 'status' => 404 ] );
+        }
+        $current_user_id = get_current_user_id();
+        if ( ! current_user_can( 'manage_options' ) && (int) $post->post_author !== $current_user_id ) {
+            return new \WP_Error( 'forbidden', 'Only administrators or the pin author can delete this thread.', [ 'status' => 403 ] );
+        }
         wp_delete_post( $post_id, true );
+        $actor = $this->get_current_actor_name( $request );
+        $this->log_action( "Feedback thread deleted (#{$post_id}) by {$actor}." );
         return rest_ensure_response( [ 'success' => true ] );
     }
 
@@ -536,9 +710,199 @@ class Shanuman_Visual_Annotation {
         );
     }
 
+    public function register_wp_dashboard_widget() {
+        if ( ! current_user_can( 'edit_posts' ) ) {
+            return;
+        }
+        wp_add_dashboard_widget(
+            'shanuman_va_dashboard_widget',
+            'Shanuman Visual Annotation',
+            [ $this, 'render_wp_dashboard_widget' ]
+        );
+    }
+
+    public function render_wp_dashboard_widget() {
+        if ( ! current_user_can( 'edit_posts' ) ) {
+            return;
+        }
+
+        $palette = apply_filters( 'shanuman_va_admin_config', [
+            'buttonColor'    => '#2271b1',
+            'accentColor'    => '#46b450',
+            'reopenColor'    => '#f56e28',
+            'attentionColor' => '#d63638',
+        ] );
+        $primary = esc_attr( $palette['buttonColor'] ?? '#2271b1' );
+        $accent  = esc_attr( $palette['accentColor'] ?? '#46b450' );
+        $reopen  = esc_attr( $palette['reopenColor'] ?? '#f56e28' );
+        $alert   = esc_attr( $palette['attentionColor'] ?? '#d63638' );
+
+        $current_user_id = get_current_user_id();
+        $pins            = get_posts( [
+            'post_type'      => 'shanuman_pin',
+            'posts_per_page' => -1,
+            'post_status'    => 'any',
+            'orderby'        => 'date',
+            'order'          => 'DESC',
+        ] );
+
+        $pending  = 0;
+        $approved = 0;
+        $unread   = 0;
+        $flagged  = 0;
+        $recent   = [];
+
+        foreach ( $pins as $post ) {
+            $status   = (string) get_post_meta( $post->ID, '_shanuman_va_status', true );
+            $priority = self::normalize_priority( get_post_meta( $post->ID, '_shanuman_va_flagged', true ) );
+            $seen_by  = get_post_meta( $post->ID, '_shanuman_va_seen_by', true );
+            $seen_by  = is_array( $seen_by ) ? array_map( 'intval', $seen_by ) : [];
+            $replies  = get_post_meta( $post->ID, '_shanuman_va_replies', true );
+            $replies  = is_array( $replies ) ? $replies : [];
+
+            $is_approved = ( 'approved' === $status );
+            if ( $is_approved ) {
+                $approved++;
+            } else {
+                $pending++;
+            }
+
+            if ( ! $is_approved && 'none' !== $priority ) {
+                $flagged++;
+            }
+
+            $pin_unread = ( (int) $post->post_author !== $current_user_id )
+                && ! in_array( $current_user_id, $seen_by, true )
+                && ( 'saved' === $status );
+
+            $reply_unread_count = 0;
+            foreach ( $replies as $r ) {
+                $r_uid  = isset( $r['user_id'] ) ? (int) $r['user_id'] : 0;
+                $r_seen = isset( $r['seen_by'] ) && is_array( $r['seen_by'] ) ? array_map( 'intval', $r['seen_by'] ) : [];
+                if ( $r_uid !== $current_user_id && ! in_array( $current_user_id, $r_seen, true ) ) {
+                    $reply_unread_count++;
+                }
+            }
+
+            $item_unread = $pin_unread || $reply_unread_count > 0;
+            if ( $pin_unread ) {
+                $unread++;
+            }
+            $unread += $reply_unread_count;
+
+            if ( ! $is_approved && count( $recent ) < 5 ) {
+                $author      = get_userdata( $post->post_author );
+                $guest_name  = get_post_meta( $post->ID, '_shanuman_va_guest_name', true ) ?: 'Guest Reviewer';
+                $author_name = $author ? $this->format_user_display_name( $author ) : $guest_name;
+                $url         = (string) get_post_meta( $post->ID, '_shanuman_va_url', true );
+                $page_title  = (string) get_post_meta( $post->ID, '_shanuman_va_page_title', true );
+                if ( '' !== trim( $page_title ) ) {
+                    $page_label = preg_split( '/\s[–—|]\s/u', trim( $page_title ) )[0];
+                } elseif ( '' === $url || '/' === $url ) {
+                    $page_label = 'Home Page';
+                } else {
+                    $page_label = ucwords( str_replace( [ '/', '-' ], ' ', trim( $url, '/' ) ) );
+                }
+                $comment_plain = html_entity_decode( (string) $post->post_content, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+                $recent[] = [
+                    'id'          => $post->ID,
+                    'author_name' => $author_name,
+                    'page_label'  => $page_label,
+                    'comment'     => $this->format_log_text( $comment_plain ),
+                    'priority'    => $priority,
+                    'unread'      => $item_unread,
+                ];
+            }
+        }
+
+        $dashboard_url = admin_url( 'admin.php?page=shanuman-visual-annotations' );
+        ?>
+        <style>
+            .sva-dw-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px;}
+            .sva-dw-kpi{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 8px;text-align:center;text-decoration:none;display:block;transition:border-color .15s ease,background .15s ease;}
+            .sva-dw-kpi:hover{border-color:#94a3b8;background:#ffffff;}
+            .sva-dw-kpi strong{display:block;font-size:20px;line-height:1.15;font-weight:700;}
+            .sva-dw-kpi span{display:block;font-size:11px;font-weight:600;color:#64748b;margin-top:2px;}
+            .sva-dw-list{border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;background:#ffffff;margin-bottom:12px;}
+            .sva-dw-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;border-bottom:1px solid #f1f5f9;text-decoration:none;color:inherit;transition:background .12s ease;}
+            .sva-dw-row:last-child{border-bottom:none;}
+            .sva-dw-row:hover{background:#f8fafc;}
+            .sva-dw-row-main{min-width:0;flex:1;}
+            .sva-dw-row-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;color:#64748b;margin-bottom:2px;}
+            .sva-dw-row-meta strong{color:#0f172a;}
+            .sva-dw-pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:600;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0;}
+            .sva-dw-dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex-shrink:0;}
+            .sva-dw-snippet{font-size:12.5px;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+            .sva-dw-go{font-size:12px;font-weight:600;white-space:nowrap;flex-shrink:0;}
+            .sva-dw-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
+        </style>
+        <div class="sva-dw-wrap">
+            <div class="sva-dw-grid">
+                <a class="sva-dw-kpi" href="<?php echo esc_url( add_query_arg( 'tab', 'pending', $dashboard_url ) ); ?>">
+                    <strong style="color:<?php echo $primary; ?>;"><?php echo (int) $pending; ?></strong>
+                    <span>Pending</span>
+                </a>
+                <a class="sva-dw-kpi" href="<?php echo esc_url( add_query_arg( 'tab', 'unread', $dashboard_url ) ); ?>">
+                    <strong style="color:<?php echo $unread > 0 ? $alert : '#0f172a'; ?>;"><?php echo (int) $unread; ?></strong>
+                    <span>Unread</span>
+                </a>
+                <a class="sva-dw-kpi" href="<?php echo esc_url( add_query_arg( 'tab', 'flagged', $dashboard_url ) ); ?>">
+                    <strong style="color:<?php echo $flagged > 0 ? $alert : '#0f172a'; ?>;"><?php echo (int) $flagged; ?></strong>
+                    <span>Flagged</span>
+                </a>
+                <a class="sva-dw-kpi" href="<?php echo esc_url( add_query_arg( 'tab', 'resolved', $dashboard_url ) ); ?>">
+                    <strong style="color:<?php echo $accent; ?>;"><?php echo (int) $approved; ?></strong>
+                    <span>Approved</span>
+                </a>
+            </div>
+
+            <?php if ( empty( $recent ) ) : ?>
+                <p style="margin:0 0 12px;padding:14px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;text-align:center;color:#64748b;font-size:12.5px;">
+                    All caught up &mdash; no open visual annotations right now.
+                </p>
+            <?php else : ?>
+                <div class="sva-dw-list">
+                    <?php foreach ( $recent as $item ) :
+                        $pri_color = 'high' === $item['priority'] ? $alert : ( 'medium' === $item['priority'] ? $reopen : ( 'low' === $item['priority'] ? $accent : '' ) );
+                        $item_url  = add_query_arg( 'highlight_pin', $item['id'], $dashboard_url );
+                    ?>
+                        <a class="sva-dw-row" href="<?php echo esc_url( $item_url ); ?>">
+                            <div class="sva-dw-row-main">
+                                <div class="sva-dw-row-meta">
+                                    <?php if ( $pri_color ) : ?>
+                                        <span class="sva-dw-dot" style="background:<?php echo $pri_color; ?>;" title="<?php echo esc_attr( ucfirst( $item['priority'] ) . ' Priority' ); ?>"></span>
+                                    <?php endif; ?>
+                                    <strong>#<?php echo (int) $item['id']; ?></strong>
+                                    <span class="sva-dw-pill"><?php echo esc_html( $item['page_label'] ); ?></span>
+                                    <span><?php echo esc_html( $item['author_name'] ); ?></span>
+                                    <?php if ( $item['unread'] ) : ?>
+                                        <span style="background:<?php echo $alert; ?>;color:#ffffff;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;">New</span>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="sva-dw-snippet"><?php echo esc_html( $item['comment'] ); ?></div>
+                            </div>
+                            <span class="sva-dw-go" style="color:<?php echo $primary; ?>;">Open &rarr;</span>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+
+            <div class="sva-dw-foot">
+                <a href="<?php echo esc_url( $dashboard_url ); ?>" class="button button-primary">Open Annotations Dashboard</a>
+                <span style="font-size:11.5px;color:#64748b;"><?php echo (int) count( $pins ); ?> total <?php echo 1 === count( $pins ) ? 'pin' : 'pins'; ?> across site</span>
+            </div>
+        </div>
+        <?php
+    }
+
     public function enqueue_admin_assets( $hook ) {
-        if ( 'toplevel_page_shanuman-visual-annotations' !== $hook ) return;
-        wp_enqueue_script( 'shanuman-va-admin-js', plugin_dir_url( __FILE__ ) . 'assets/js/admin-dashboard.js', [ 'wp-element', 'wp-components', 'wp-api-fetch' ], '1.0.2', true );
+        $is_main_dashboard = ( 'toplevel_page_shanuman-visual-annotations' === $hook );
+        $is_plugin_subpage = ( false !== strpos( (string) $hook, 'shanuman-va-' ) );
+
+        if ( ! $is_main_dashboard && ! $is_plugin_subpage ) {
+            return;
+        }
 
         $admin_config = apply_filters( 'shanuman_va_admin_config', [
             'restUrl'        => esc_url_raw( rest_url() ),
@@ -549,8 +913,36 @@ class Shanuman_Visual_Annotation {
             'accentColor'    => '#46b450',
             'reopenColor'    => '#f56e28',
             'attentionColor' => '#d63638',
+            'baseFontSize'   => 13,
         ] );
 
+        $css_ver = '1.0.6.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/css/admin-dashboard.css' );
+        wp_enqueue_style(
+            'shanuman-va-admin-css',
+            plugin_dir_url( __FILE__ ) . 'assets/css/admin-dashboard.css',
+            [],
+            $css_ver
+        );
+
+        $card_font  = max( 11, min( 18, absint( $admin_config['baseFontSize'] ?? 13 ) ) );
+        $reply_font = max( 11, $card_font - 1 );
+        $inline_vars = sprintf(
+            '.shanuman-va-admin-wrap{--sva-primary:%s;--sva-approved:%s;--sva-reopen:%s;--sva-alert:%s;--sva-card-font:%dpx;--sva-reply-font:%dpx;}',
+            esc_attr( $admin_config['buttonColor'] ),
+            esc_attr( $admin_config['accentColor'] ),
+            esc_attr( $admin_config['reopenColor'] ),
+            esc_attr( $admin_config['attentionColor'] ),
+            $card_font + 1,
+            $reply_font + 1
+        );
+        wp_add_inline_style( 'shanuman-va-admin-css', $inline_vars );
+
+        if ( ! $is_main_dashboard ) {
+            return;
+        }
+
+        $js_ver = '1.0.6.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/admin-dashboard.js' );
+        wp_enqueue_script( 'shanuman-va-admin-js', plugin_dir_url( __FILE__ ) . 'assets/js/admin-dashboard.js', [ 'wp-element', 'wp-components', 'wp-api-fetch' ], $js_ver, true );
         wp_localize_script( 'shanuman-va-admin-js', 'shanumanVaConfig', $admin_config );
         wp_enqueue_style( 'wp-components' );
     }
@@ -583,20 +975,24 @@ class Shanuman_Visual_Annotation {
         }
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-        wp_enqueue_script( 'shanuman-va-frontend', plugin_dir_url( __FILE__ ) . 'assets/js/frontend-overlay.js', [], '1.0.6', true );
+        $fe_ver = '1.0.6.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/frontend-overlay.js' );
+        wp_enqueue_script( 'shanuman-va-frontend', plugin_dir_url( __FILE__ ) . 'assets/js/frontend-overlay.js', [], $fe_ver, true );
 
         $frontend_config = apply_filters( 'shanuman_va_frontend_config', [
             'restUrl'        => esc_url_raw( rest_url() ),
             'nonce'          => wp_create_nonce( 'wp_rest' ),
             'currentUserId'  => get_current_user_id(),
             'isAdmin'        => current_user_can( 'manage_options' ),
+            'dashboardUrl'   => current_user_can( 'edit_posts' ) ? esc_url_raw( admin_url( 'admin.php?page=shanuman-visual-annotations' ) ) : '',
             'buttonColor'    => '#2271b1',
             'accentColor'    => '#46b450',
             'reopenColor'    => '#f56e28',
             'attentionColor' => '#d63638',
             'dimColor'       => '#000000',
             'dimOpacity'     => 0.7,
-            'formWidth'      => 340,
+            'formWidth'      => 420,
+            'baseFontSize'   => 13,
+            'pinSize'        => 24,
         ] );
 
         wp_localize_script( 'shanuman-va-frontend', 'shanumanVaConfig', $frontend_config );

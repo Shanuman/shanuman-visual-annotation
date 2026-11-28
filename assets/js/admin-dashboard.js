@@ -2,325 +2,1246 @@
 ( function( wp ) {
 	const { useState, useEffect, useCallback } = wp.element;
 
-	// Inject responsive styles and fade animations for administrative management
-	const adminStyle = document.createElement('style');
-	adminStyle.innerHTML = `
-		.shanuman-va-thread-item {
-			transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-			transform-origin: top;
-			opacity: 1;
-			transform: scaleY(1);
-			max-height: 3000px;
-			overflow: hidden;
-			margin-bottom: 20px;
+	const normalizePriority = ( pin ) => {
+		const raw = String( ( pin && pin.priority ) || '' ).toLowerCase();
+		if ( raw === 'high' || raw === 'medium' || raw === 'low' ) {
+			return raw;
 		}
-		.shanuman-va-thread-item.fade-out {
-			opacity: 0;
-			transform: scaleY(0);
-			max-height: 0;
-			padding-top: 0;
-			padding-bottom: 0;
-			margin-bottom: 0;
-			border: none;
-		}
-		@media(max-width: 782px) {
-			.shanuman-va-stats-container { flex-direction: column !important; gap: 15px !important; }
-			.shanuman-va-stats-container > div { border-left: none !important; padding-left: 0 !important; border-bottom: 1px solid #ccd0d4; padding-bottom: 15px; }
-			.shanuman-va-stats-container > div:last-child { border-bottom: none; padding-bottom: 0; }
-			.shanuman-va-controls-container { flex-direction: column; align-items: stretch !important; gap: 15px; }
-			.shanuman-va-controls-container > div { justify-content: flex-start !important; flex-wrap: wrap; }
-			.shanuman-va-pin-header { flex-direction: column; align-items: flex-start !important; gap: 10px; }
-			.shanuman-va-pin-actions { width: 100%; justify-content: flex-start !important; flex-wrap: wrap; }
-			.shanuman-va-reply-header { flex-direction: column; align-items: flex-start !important; gap: 8px; }
-		}
-	`;
-	document.head.appendChild(adminStyle);
+		return pin && pin.flagged ? 'high' : 'none';
+	};
 
-	// Reusable Flag Icon Component for flagging important feedback items
-	const FlagIcon = ( { isFlagged, onClick } ) => {
+	const nextPriority = ( current ) => {
+		if ( current === 'none' ) return 'high';
+		if ( current === 'high' ) return 'medium';
+		if ( current === 'medium' ) return 'low';
+		return 'none';
+	};
+
+	const getPriorityMeta = ( priority ) => {
 		const alertColor = shanumanVaConfig.attentionColor || '#d63638';
-		const color = isFlagged ? alertColor : '#8c8f94';
-		const fill = isFlagged ? alertColor : 'none';
-		return wp.element.createElement( 'svg', {
-			viewBox: '0 0 24 24', width: '16', height: '16', stroke: color, strokeWidth: '2', fill: fill,
-			strokeLinecap: 'round', strokeLinejoin: 'round',
-			style: { cursor: 'pointer', verticalAlign: 'middle', marginLeft: '8px', transition: 'all 0.2s ease' },
-			onClick: onClick
-		}, 
-			wp.element.createElement('path', { d: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z' }),
-			wp.element.createElement('line', { x1: '4', y1: '22', x2: '4', y2: '15' })
+		const reopenColor = shanumanVaConfig.reopenColor || '#f56e28';
+		const accentColor = shanumanVaConfig.accentColor || '#46b450';
+		if ( priority === 'high' ) {
+			return { color: alertColor, label: 'High Priority', title: 'Priority: High — Click for Medium' };
+		}
+		if ( priority === 'medium' ) {
+			return { color: reopenColor, label: 'Medium Priority', title: 'Priority: Medium — Click for Low' };
+		}
+		if ( priority === 'low' ) {
+			return { color: accentColor, label: 'Low Priority', title: 'Priority: Low — Click to Clear' };
+		}
+		return { color: '#94a3b8', label: '', title: 'Set Priority: High' };
+	};
+
+	// Reusable 3-Level Priority Flag Component (None -> High Red -> Medium Orange -> Low Green -> None)
+	const FlagIcon = ( { priority, onClick, showPill, archived } ) => {
+		const level = priority || 'none';
+		const meta = getPriorityMeta( level );
+		const isFlagged = level !== 'none';
+
+		if ( archived ) {
+			if ( ! isFlagged ) {
+				return null;
+			}
+			const mutedSvg = wp.element.createElement(
+				'svg',
+				{
+					viewBox: '0 0 24 24',
+					width: '12',
+					height: '12',
+					stroke: meta.color,
+					strokeWidth: '2',
+					fill: 'none',
+					strokeLinecap: 'round',
+					strokeLinejoin: 'round',
+					'aria-hidden': 'true',
+					style: { verticalAlign: 'middle', flexShrink: 0, opacity: 0.78 },
+				},
+				wp.element.createElement( 'path', { d: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z' } ),
+				wp.element.createElement( 'line', { x1: '4', y1: '22', x2: '4', y2: '15' } )
+			);
+			return wp.element.createElement(
+				'span',
+				{
+					title: `Archived priority: ${ meta.label } (Reopen thread to change)`,
+					className: 'shanuman-va-badge shanuman-va-badge-priority-archived',
+				},
+				mutedSvg,
+				wp.element.createElement( 'span', { className: 'shanuman-va-priority-label' }, meta.label )
+			);
+		}
+
+		const svg = wp.element.createElement(
+			'svg',
+			{
+				viewBox: '0 0 24 24',
+				width: '12',
+				height: '12',
+				stroke: isFlagged ? '#ffffff' : 'currentColor',
+				strokeWidth: '2',
+				fill: isFlagged ? '#ffffff' : 'none',
+				strokeLinecap: 'round',
+				strokeLinejoin: 'round',
+				'aria-hidden': 'true',
+				style: { verticalAlign: 'middle', transition: 'all 0.2s ease', flexShrink: 0 },
+			},
+			wp.element.createElement( 'path', { d: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z' } ),
+			wp.element.createElement( 'line', { x1: '4', y1: '22', x2: '4', y2: '15' } )
+		);
+
+		if ( showPill ) {
+			return wp.element.createElement(
+				'button',
+				{
+					type: 'button',
+					title: meta.title,
+					onClick: onClick,
+					className: `shanuman-va-badge shanuman-va-badge-clickable ${ isFlagged ? 'shanuman-va-badge-priority-set' : 'shanuman-va-badge-priority-empty' }`,
+					style: isFlagged
+						? {
+								backgroundColor: meta.color,
+								borderColor: meta.color,
+								color: '#ffffff',
+						  }
+						: undefined,
+				},
+				svg,
+				wp.element.createElement( 'span', { className: 'shanuman-va-priority-label' }, isFlagged ? meta.label : 'Set Priority' )
+			);
+		}
+
+		return wp.element.createElement(
+			'span',
+			{
+				title: meta.title,
+				onClick: onClick,
+				style: {
+					display: 'inline-flex',
+					alignItems: 'center',
+					gap: '5px',
+					cursor: onClick ? 'pointer' : 'default',
+					color: meta.color,
+				},
+			},
+			svg
 		);
 	};
 
-	// Helper to format raw URLs into readable page titles for grouping
-	const formatGroupTitle = ( url, pageTitle ) => {
-		if ( pageTitle && pageTitle.trim() !== '' ) return pageTitle;
-		if ( !url || url === '/' ) return 'Home Page';
-		const cleanUrl = url.replace(/^\/|\/$/g, '');
-		return cleanUrl.split(/[/-]/).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+	// Reusable Device / Viewport / Browser Context Badge
+	const EnvBadge = ( { env } ) => {
+		if ( ! env || typeof env !== 'object' ) {
+			return null;
+		}
+		const parts = [ env.device, env.viewport, env.browser ].filter( Boolean );
+		if ( ! parts.length ) {
+			return null;
+		}
+		const isMobile = String( env.device || '' ).toLowerCase() === 'mobile';
+		const icon = isMobile
+			? wp.element.createElement(
+					'svg',
+					{
+						viewBox: '0 0 24 24',
+						width: '12',
+						height: '12',
+						stroke: 'currentColor',
+						strokeWidth: '2',
+						fill: 'none',
+						strokeLinecap: 'round',
+						strokeLinejoin: 'round',
+						'aria-hidden': 'true',
+					},
+					wp.element.createElement( 'rect', { x: '6', y: '2', width: '12', height: '20', rx: '2', ry: '2' } ),
+					wp.element.createElement( 'line', { x1: '12', y1: '18', x2: '12.01', y2: '18' } )
+			  )
+			: wp.element.createElement(
+					'svg',
+					{
+						viewBox: '0 0 24 24',
+						width: '12',
+						height: '12',
+						stroke: 'currentColor',
+						strokeWidth: '2',
+						fill: 'none',
+						strokeLinecap: 'round',
+						strokeLinejoin: 'round',
+						'aria-hidden': 'true',
+					},
+					wp.element.createElement( 'rect', { x: '2', y: '3', width: '20', height: '14', rx: '2', ry: '2' } ),
+					wp.element.createElement( 'line', { x1: '8', y1: '21', x2: '16', y2: '21' } ),
+					wp.element.createElement( 'line', { x1: '12', y1: '17', x2: '12', y2: '21' } )
+			  );
+		const tooltip = [ env.os ? `OS: ${ env.os }` : '', env.browser ? `Browser: ${ env.browser }` : '', env.viewport ? `Viewport: ${ env.viewport }` : '' ]
+			.filter( Boolean )
+			.join( ' · ' );
+		return wp.element.createElement(
+			'span',
+			{
+				className: 'shanuman-va-badge shanuman-va-badge-env',
+				title: tooltip || 'Captured browser context',
+			},
+			icon,
+			parts.join( ' · ' )
+		);
 	};
 
-	// Main Admin Dashboard Component
+	// Helper to format raw URLs into concise readable page names for card pills & dropdown
+	const formatPageName = ( url, pageTitle ) => {
+		if ( pageTitle && pageTitle.trim() !== '' ) {
+			return pageTitle.split( ' – ' )[ 0 ].split( ' — ' )[ 0 ].split( ' | ' )[ 0 ].trim();
+		}
+		if ( ! url || url === '/' ) {
+			return 'Home Page';
+		}
+		const cleanUrl = url.replace( /^\/|\/$/g, '' );
+		return cleanUrl.split( /[/-]/ ).map( ( word ) => word.charAt( 0 ).toUpperCase() + word.slice( 1 ) ).join( ' ' );
+	};
+
+	// Main Admin Dashboard Component (Flat Stream + Clickable KPI Filters + Per-Card Page Badge)
 	const AdminDashboard = () => {
 		const [ pins, setPins ] = useState( [] );
 		const [ loading, setLoading ] = useState( true );
-		const [ expandedUrls, setExpandedUrls ] = useState( {} );
 		const [ replyText, setReplyText ] = useState( {} );
 		const [ editingReplyId, setEditingReplyId ] = useState( null );
 		const [ editReplyText, setEditReplyText ] = useState( '' );
-		const [ activeTab, setActiveTab ] = useState( 'pending' );
-		const [ submittingReply, setSubmittingReply ] = useState( {} ); 
+		const initialTabParam = new URLSearchParams( window.location.search ).get( 'tab' );
+		const initialTab = [ 'pending', 'resolved', 'unread', 'flagged' ].includes( initialTabParam ) ? initialTabParam : 'pending';
+		const [ activeTab, setActiveTab ] = useState( initialTab );
+		const [ selectedPage, setSelectedPage ] = useState( 'all' );
+		const [ searchQuery, setSearchQuery ] = useState( '' );
+		const [ highlightedPinId, setHighlightedPinId ] = useState( null );
+		const [ focusedPinId, setFocusedPinId ] = useState( null );
+		const [ hasHandledDeepLink, setHasHandledDeepLink ] = useState( false );
+		const [ submittingReply, setSubmittingReply ] = useState( {} );
 		const [ fadingOutId, setFadingOutId ] = useState( null );
+		const [ copiedPinId, setCopiedPinId ] = useState( null );
+		const [ confirmModal, setConfirmModal ] = useState( null );
+
+		useEffect( () => {
+			if ( ! confirmModal ) return;
+			const onKey = ( e ) => {
+				if ( e.key === 'Escape' ) {
+					setConfirmModal( null );
+				}
+			};
+			window.addEventListener( 'keydown', onKey );
+			return () => window.removeEventListener( 'keydown', onKey );
+		}, [ confirmModal ] );
 
 		const alertColor = shanumanVaConfig.attentionColor || '#d63638';
+		const primaryColor = shanumanVaConfig.buttonColor || '#2271b1';
+		const accentColor = shanumanVaConfig.accentColor || '#46b450';
+		const reopenColor = shanumanVaConfig.reopenColor || '#f56e28';
 
 		// Fetch all annotation threads from the REST API
 		const loadPins = useCallback( () => {
-			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations?context=admin&show_resolved=true`, { headers: { 'X-WP-Nonce': shanumanVaConfig.nonce } } )
-			.then( res => res.json() ).then( data => { setPins( Array.isArray( data ) ? data : [] ); setLoading( false ); } )
-			.catch( err => { console.error( 'Error fetching annotations:', err ); setLoading( false ); } );
+			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations?context=admin&show_resolved=true`, {
+				headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
+			} )
+				.then( ( res ) => res.json() )
+				.then( ( data ) => {
+					setPins( Array.isArray( data ) ? data : [] );
+					setLoading( false );
+				} )
+				.catch( ( err ) => {
+					console.error( 'Error fetching annotations:', err );
+					setLoading( false );
+				} );
 		}, [] );
 
 		useEffect( () => {
 			loadPins();
 			const handleFocus = () => loadPins();
-			const handleVisibility = () => { if ( document.visibilityState === 'visible' ) loadPins(); };
+			const handleVisibility = () => {
+				if ( document.visibilityState === 'visible' ) {
+					loadPins();
+				}
+			};
 			window.addEventListener( 'focus', handleFocus );
 			document.addEventListener( 'visibilitychange', handleVisibility );
-			return () => { window.removeEventListener( 'focus', handleFocus ); document.removeEventListener( 'visibilitychange', handleVisibility ); };
+			return () => {
+				window.removeEventListener( 'focus', handleFocus );
+				document.removeEventListener( 'visibilitychange', handleVisibility );
+			};
 		}, [ loadPins ] );
 
-		const toggleUrl = ( url ) => setExpandedUrls( prev => ( { ...prev, [url]: !prev[url] } ) );
-		const handleExpandAll = () => { const all = {}; Object.keys( grouped ).forEach( url => { all[url] = true; } ); setExpandedUrls( all ); };
-		const handleCollapseAll = () => setExpandedUrls( {} );
+		// Handle ?highlight_pin=ID deep-link from frontend pin form (Editors & Admins)
+		useEffect( () => {
+			if ( loading || hasHandledDeepLink || ! pins.length ) return;
+			const params = new URLSearchParams( window.location.search );
+			const targetId = parseInt( params.get( 'highlight_pin' ) || '0', 10 );
+			setHasHandledDeepLink( true );
+			if ( ! targetId ) return;
 
-		// Handle approval, reopening, and deletion actions
+			const match = pins.find( ( p ) => parseInt( p.id, 10 ) === targetId );
+			if ( ! match ) return;
+
+			setSelectedPage( match.url || '/' );
+			setActiveTab( match.status === 'approved' ? 'resolved' : 'pending' );
+			setFocusedPinId( targetId );
+			setHighlightedPinId( targetId );
+
+			setTimeout( () => {
+				const card = document.getElementById( `shanuman-va-card-${ targetId }` );
+				if ( card ) {
+					card.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+				}
+			}, 120 );
+
+			setTimeout( () => {
+				setHighlightedPinId( null );
+			}, 3400 );
+
+			try {
+				const cleanUrl = new URL( window.location.href );
+				cleanUrl.searchParams.delete( 'highlight_pin' );
+				window.history.replaceState( {}, document.title, cleanUrl.pathname + cleanUrl.search + cleanUrl.hash );
+			} catch ( e ) {}
+		}, [ loading, hasHandledDeepLink, pins ] );
+
 		const handleAction = ( id, action ) => {
-			if ( action === 'DELETE' && ! window.confirm( 'Delete this thread permanently?' ) ) return;
-			
+			if ( action === 'DELETE' ) {
+				setConfirmModal( {
+					title: 'Delete Feedback Thread?',
+					message: 'This thread and all of its replies will be permanently removed. This cannot be undone.',
+					confirmLabel: 'Delete Thread',
+					onConfirm: () => {
+						setConfirmModal( null );
+						fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ id }`, {
+							method: 'DELETE',
+							headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
+						} ).then( () => loadPins() );
+					},
+				} );
+				return;
+			}
+
 			if ( action === 'approve' || action === 'reopen' ) {
 				setFadingOutId( id );
 				setTimeout( () => {
 					fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ id }/${ action }`, {
-						method: 'POST', headers: { 'X-WP-Nonce': shanumanVaConfig.nonce }
+						method: 'POST',
+						headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
 					} ).then( () => {
 						setFadingOutId( null );
 						loadPins();
 					} );
-				}, 300 );
+				}, 240 );
 				return;
 			}
 
 			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ id }${ action !== 'DELETE' ? '/' + action : '' }`, {
-				method: action === 'DELETE' ? 'DELETE' : 'POST', headers: { 'X-WP-Nonce': shanumanVaConfig.nonce }
+				method: action === 'DELETE' ? 'DELETE' : 'POST',
+				headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
 			} ).then( () => loadPins() );
 		};
 
-		const handleToggleFlag = ( id ) => {
-			setPins( prev => prev.map( p => p.id === id ? { ...p, flagged: !p.flagged } : p ) );
-			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ id }/flag`, { method: 'POST', headers: { 'X-WP-Nonce': shanumanVaConfig.nonce } } )
-			.catch( () => loadPins() ); 
+		const handleCopyPinLink = ( pin ) => {
+			const rawPath = pin.url || '/';
+			const sep = rawPath.includes( '?' ) ? '&' : '?';
+			const fullUrl = `${ window.location.origin }${ rawPath }${ sep }shanuman_va_open_pin=${ pin.id }`;
+			const markCopied = () => {
+				setCopiedPinId( pin.id );
+				setTimeout( () => {
+					setCopiedPinId( ( cur ) => ( cur === pin.id ? null : cur ) );
+				}, 1800 );
+			};
+			if ( window.navigator && window.navigator.clipboard && window.navigator.clipboard.writeText ) {
+				window.navigator.clipboard.writeText( fullUrl ).then( markCopied ).catch( () => {
+					window.prompt( 'Copy Pin Link:', fullUrl );
+				} );
+			} else {
+				window.prompt( 'Copy Pin Link:', fullUrl );
+			}
 		};
 
-		const handleBulkDelete = ( url ) => {
-			if ( ! window.confirm( `Are you sure you want to delete ALL ${ activeTab === 'pending' ? 'pending' : 'approved' } threads for ${ url }?` ) ) return;
-			const urlPins = filteredPins.filter( p => p.url === url );
-			Promise.all( urlPins.map( p => fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ p.id }`, { method: 'DELETE', headers: { 'X-WP-Nonce': shanumanVaConfig.nonce } } ) ) ).then( () => loadPins() );
+		const handleToggleFlag = ( id ) => {
+			setPins( ( prev ) =>
+				prev.map( ( p ) => {
+					if ( p.id !== id ) return p;
+					const next = nextPriority( normalizePriority( p ) );
+					return { ...p, priority: next, flagged: next !== 'none' };
+				} )
+			);
+			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ id }/flag`, {
+				method: 'POST',
+				headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
+			} )
+				.then( ( res ) => res.json() )
+				.then( ( resData ) => {
+					if ( resData && typeof resData.priority === 'string' ) {
+						setPins( ( prev ) =>
+							prev.map( ( p ) => ( p.id === id ? { ...p, priority: resData.priority, flagged: Boolean( resData.flagged ) } : p ) )
+						);
+					}
+				} )
+				.catch( () => loadPins() );
+		};
+
+		const handleBulkDeleteVisible = () => {
+			if ( ! filteredPins.length ) return;
+			const targets = filteredPins.slice();
+			const scopeText = selectedPage === 'all' ? `all ${ targets.length } visible` : `all ${ targets.length } visible on ${ selectedPage }`;
+			setConfirmModal( {
+				title: `Delete ${ targets.length } Feedback ${ targets.length === 1 ? 'Thread' : 'Threads' }?`,
+				message: `Permanently delete ${ scopeText } thread(s) and their replies? This action cannot be undone.`,
+				confirmLabel: `Delete (${ targets.length })`,
+				onConfirm: () => {
+					setConfirmModal( null );
+					Promise.all(
+						targets.map( ( p ) =>
+							fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ p.id }`, {
+								method: 'DELETE',
+								headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
+							} )
+						)
+					).then( () => loadPins() );
+				},
+			} );
 		};
 
 		const handleReply = ( id ) => {
-			const text = replyText[id] || ''; if ( ! text.trim() ) return;
-			setSubmittingReply( prev => ({ ...prev, [id]: true }) ); 
-			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ id }/replies`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': shanumanVaConfig.nonce }, body: JSON.stringify( { reply: text } ) } )
-			.then( () => { setReplyText( prev => ( { ...prev, [id]: '' } ) ); setSubmittingReply( prev => ({ ...prev, [id]: false }) ); loadPins(); } )
-			.catch( () => { setSubmittingReply( prev => ({ ...prev, [id]: false }) ); });
+			const text = replyText[ id ] || '';
+			if ( ! text.trim() ) return;
+			setSubmittingReply( ( prev ) => ( { ...prev, [ id ]: true } ) );
+			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ id }/replies`, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce': shanumanVaConfig.nonce,
+				},
+				body: JSON.stringify( { reply: text } ),
+			} )
+				.then( () => {
+					setReplyText( ( prev ) => ( { ...prev, [ id ]: '' } ) );
+					setSubmittingReply( ( prev ) => ( { ...prev, [ id ]: false } ) );
+					loadPins();
+				} )
+				.catch( () => {
+					setSubmittingReply( ( prev ) => ( { ...prev, [ id ]: false } ) );
+				} );
 		};
 
 		const handleSaveEdit = ( pinId, replyId ) => {
 			if ( ! editReplyText.trim() ) return;
-			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/replies/${ replyId }`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': shanumanVaConfig.nonce }, body: JSON.stringify( { reply: editReplyText } ) } )
-			.then( res => res.json() ).then( data => { if ( data.replies ) { setEditingReplyId( null ); loadPins(); } } );
+			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/replies/${ replyId }`, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce': shanumanVaConfig.nonce,
+				},
+				body: JSON.stringify( { reply: editReplyText } ),
+			} )
+				.then( ( res ) => res.json() )
+				.then( ( data ) => {
+					if ( data.replies ) {
+						setEditingReplyId( null );
+						loadPins();
+					}
+				} );
 		};
 
 		const handleDeleteReply = ( pinId, replyId ) => {
-			if ( ! window.confirm( 'Are you sure you want to delete this reply?' ) ) return;
-			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/replies/${ replyId }`, { method: 'DELETE', headers: { 'X-WP-Nonce': shanumanVaConfig.nonce } } )
-			.then( res => res.json() ).then( data => { if ( data.replies ) { loadPins(); } } );
+			setConfirmModal( {
+				title: 'Delete Reply?',
+				message: 'Are you sure you want to permanently delete this reply?',
+				confirmLabel: 'Delete Reply',
+				onConfirm: () => {
+					setConfirmModal( null );
+					fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/replies/${ replyId }`, {
+						method: 'DELETE',
+						headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
+					} )
+						.then( ( res ) => res.json() )
+						.then( ( data ) => {
+							if ( data.replies ) {
+								loadPins();
+							}
+						} );
+				},
+			} );
 		};
 
-		// Handles marking the parent pin itself as seen
-		const handlePinBadgeHover = ( pinId, isUnread ) => {
+		const commitReadState = ( pinId, updater, willClearCardInUnread ) => {
+			if ( activeTab === 'unread' && willClearCardInUnread ) {
+				setFadingOutId( pinId );
+				setTimeout( () => {
+					setPins( updater );
+					setFadingOutId( null );
+				}, 280 );
+				return;
+			}
+			setPins( updater );
+		};
+
+		const handleMarkPinRead = ( pin, isUnread ) => {
 			if ( ! isUnread ) return;
+			const pinId = pin.id;
 			const currentUserId = parseInt( shanumanVaConfig.currentUserId, 10 );
-			setPins( prev => prev.map( p => p.id === pinId ? { ...p, seen_by: [ ...( p.seen_by || [] ), currentUserId ] } : p ) );
-			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/seen`, { method: 'POST', headers: { 'X-WP-Nonce': shanumanVaConfig.nonce } } ).catch( () => {} );
+			const hasOtherUnreadReplies = ( pin.replies || [] ).some(
+				( r ) => parseInt( r.user_id, 10 ) !== currentUserId && ! ( Array.isArray( r.seen_by ) ? r.seen_by : [] ).includes( currentUserId )
+			);
+			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/seen`, {
+				method: 'POST',
+				headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
+			} ).catch( () => {} );
+			commitReadState(
+				pinId,
+				( prev ) => prev.map( ( p ) => ( p.id === pinId ? { ...p, seen_by: [ ...( p.seen_by || [] ), currentUserId ] } : p ) ),
+				! hasOtherUnreadReplies
+			);
 		};
 
-		// Handles marking a reply as seen
-		const handleBadgeHover = ( pinId, replyId, isUnread ) => {
+		const handleMarkReplyRead = ( pin, replyId, isUnread ) => {
 			if ( ! isUnread ) return;
+			const pinId = pin.id;
 			const currentUserId = parseInt( shanumanVaConfig.currentUserId, 10 );
-			setPins( prev => prev.map( p => p.id === pinId ? { ...p, replies: p.replies.map( r => r.id === replyId ? { ...r, seen_by: [ ...( r.seen_by || [] ), currentUserId ] } : r ) } : p ) );
-			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/replies/${ replyId }/seen`, { method: 'POST', headers: { 'X-WP-Nonce': shanumanVaConfig.nonce } } ).catch( () => {} );
+			const isPinAuthor = currentUserId === parseInt( pin.author_id, 10 );
+			const pinSeenBy = Array.isArray( pin.seen_by ) ? pin.seen_by : [];
+			const parentStillUnread = ! isPinAuthor && ! pinSeenBy.includes( currentUserId ) && pin.status === 'saved';
+			const otherRepliesUnread = ( pin.replies || [] ).some(
+				( r ) => r.id !== replyId && parseInt( r.user_id, 10 ) !== currentUserId && ! ( Array.isArray( r.seen_by ) ? r.seen_by : [] ).includes( currentUserId )
+			);
+			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/replies/${ replyId }/seen`, {
+				method: 'POST',
+				headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
+			} ).catch( () => {} );
+			commitReadState(
+				pinId,
+				( prev ) =>
+					prev.map( ( p ) =>
+						p.id === pinId
+							? {
+									...p,
+									replies: p.replies.map( ( r ) => ( r.id === replyId ? { ...r, seen_by: [ ...( r.seen_by || [] ), currentUserId ] } : r ) ),
+							  }
+							: p
+					),
+				! parentStillUnread && ! otherRepliesUnread
+			);
 		};
 
-		const totalPending = pins.filter( p => p.status !== 'approved' ).length;
-		const totalResolved = pins.filter( p => p.status === 'approved' ).length;
-		
-		let totalUnread = 0;
-		pins.forEach( p => { 
+		const handleMarkThreadRead = ( pin ) => {
+			const pinId = pin.id;
+			const currentUserId = parseInt( shanumanVaConfig.currentUserId, 10 );
+			const isPinAuthor = currentUserId === parseInt( pin.author_id, 10 );
+			const pinSeenBy = Array.isArray( pin.seen_by ) ? pin.seen_by : [];
+			const parentUnread = ! isPinAuthor && ! pinSeenBy.includes( currentUserId ) && pin.status === 'saved';
+			const unreadReplies = ( pin.replies || [] ).filter(
+				( r ) => parseInt( r.user_id, 10 ) !== currentUserId && ! ( Array.isArray( r.seen_by ) ? r.seen_by : [] ).includes( currentUserId )
+			);
+			if ( ! parentUnread && ! unreadReplies.length ) return;
+
+			if ( parentUnread ) {
+				fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/seen`, {
+					method: 'POST',
+					headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
+				} ).catch( () => {} );
+			}
+			unreadReplies.forEach( ( r ) => {
+				fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/replies/${ r.id }/seen`, {
+					method: 'POST',
+					headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
+				} ).catch( () => {} );
+			} );
+
+			commitReadState(
+				pinId,
+				( prev ) =>
+					prev.map( ( p ) => {
+						if ( p.id !== pinId ) return p;
+						const nextSeen = Array.isArray( p.seen_by ) ? ( p.seen_by.includes( currentUserId ) ? p.seen_by : [ ...p.seen_by, currentUserId ] ) : [ currentUserId ];
+						const nextReplies = ( p.replies || [] ).map( ( r ) => {
+							const rSeen = Array.isArray( r.seen_by ) ? r.seen_by : [];
+							return rSeen.includes( currentUserId ) ? r : { ...r, seen_by: [ ...rSeen, currentUserId ] };
+						} );
+						return { ...p, seen_by: nextSeen, replies: nextReplies };
+					} ),
+				true
+			);
+		};
+
+		const isPinUnreadForUser = ( p ) => {
 			const currentUserId = parseInt( shanumanVaConfig.currentUserId, 10 );
 			const isPinAuthor = currentUserId === parseInt( p.author_id, 10 );
 			const pinSeenBy = Array.isArray( p.seen_by ) ? p.seen_by : [];
-			
-			// Count the parent pin if it's unread
-			if ( !isPinAuthor && !pinSeenBy.includes( currentUserId ) && p.status === 'saved' ) {
+			const parentUnread = ! isPinAuthor && ! pinSeenBy.includes( currentUserId ) && p.status === 'saved';
+			const replyUnread = ( p.replies || [] ).some(
+				( r ) => parseInt( r.user_id, 10 ) !== currentUserId && ! ( Array.isArray( r.seen_by ) ? r.seen_by : [] ).includes( currentUserId )
+			);
+			return parentUnread || replyUnread;
+		};
+
+		const totalPending = pins.filter( ( p ) => p.status !== 'approved' ).length;
+		const totalResolved = pins.filter( ( p ) => p.status === 'approved' ).length;
+		const totalFlagged = pins.filter( ( p ) => p.status !== 'approved' && normalizePriority( p ) !== 'none' ).length;
+
+		let totalUnread = 0;
+		pins.forEach( ( p ) => {
+			const currentUserId = parseInt( shanumanVaConfig.currentUserId, 10 );
+			const isPinAuthor = currentUserId === parseInt( p.author_id, 10 );
+			const pinSeenBy = Array.isArray( p.seen_by ) ? p.seen_by : [];
+
+			if ( ! isPinAuthor && ! pinSeenBy.includes( currentUserId ) && p.status === 'saved' ) {
 				totalUnread++;
 			}
 
-			// Count unread replies
-			( p.replies || [] ).forEach( r => {
-				if ( parseInt( r.user_id, 10 ) !== currentUserId && !( Array.isArray( r.seen_by ) ? r.seen_by : [] ).includes( currentUserId ) ) totalUnread++;
-			} ); 
+			( p.replies || [] ).forEach( ( r ) => {
+				if ( parseInt( r.user_id, 10 ) !== currentUserId && ! ( Array.isArray( r.seen_by ) ? r.seen_by : [] ).includes( currentUserId ) ) {
+					totalUnread++;
+				}
+			} );
 		} );
 
-		const filteredPins = pins.filter( pin => activeTab === 'pending' ? pin.status !== 'approved' : pin.status === 'approved' );
-		const grouped = filteredPins.reduce( ( acc, pin ) => { const url = pin.url || 'Global / Unknown'; if ( ! acc[url] ) acc[url] = []; acc[url].push( pin ); return acc; }, {} );
+		// Build unique page options for optional toolbar page filter
+		const pageMap = {};
+		pins.forEach( ( p ) => {
+			const url = p.url || '/';
+			if ( ! pageMap[ url ] ) {
+				pageMap[ url ] = formatPageName( url, p.page_title );
+			}
+		} );
+		const pageOptions = Object.keys( pageMap );
 
-		if ( loading ) return wp.element.createElement( 'div', { style: { padding: '20px' } }, wp.element.createElement( 'p', null, 'Loading feedback...' ) );
+		const priorityRank = { high: 3, medium: 2, low: 1, none: 0 };
+		const normalizedQuery = searchQuery.trim().toLowerCase();
+		const filteredPins = pins
+			.filter( ( pin ) => {
+				if ( selectedPage !== 'all' && ( pin.url || '/' ) !== selectedPage ) {
+					return false;
+				}
+				if ( normalizedQuery !== '' ) {
+					const pageName = formatPageName( pin.url, pin.page_title );
+					const replyBlob = ( pin.replies || [] )
+						.map( ( r ) => `${ r.author_name || '' } ${ r.content || '' }` )
+						.join( ' ' );
+					const envBlob = pin.env && typeof pin.env === 'object'
+						? `${ pin.env.device || '' } ${ pin.env.viewport || '' } ${ pin.env.browser || '' } ${ pin.env.os || '' }`
+						: '';
+					const haystack = `#${ pin.id } ${ pin.author_name || '' } ${ pin.comment || '' } ${ pageName } ${ pin.url || '' } ${ replyBlob } ${ envBlob }`.toLowerCase();
+					if ( ! haystack.includes( normalizedQuery ) ) {
+						return false;
+					}
+				}
+				if ( activeTab === 'resolved' ) return pin.status === 'approved';
+				if ( activeTab === 'unread' ) return isPinUnreadForUser( pin );
+				if ( activeTab === 'flagged' ) return pin.status !== 'approved' && normalizePriority( pin ) !== 'none';
+				return pin.status !== 'approved';
+			} )
+			.sort( ( a, b ) => {
+				if ( focusedPinId !== null ) {
+					const aFocus = parseInt( a.id, 10 ) === focusedPinId ? 1 : 0;
+					const bFocus = parseInt( b.id, 10 ) === focusedPinId ? 1 : 0;
+					if ( aFocus !== bFocus ) return bFocus - aFocus;
+				}
+				if ( activeTab === 'flagged' ) {
+					return priorityRank[ normalizePriority( b ) ] - priorityRank[ normalizePriority( a ) ];
+				}
+				return 0;
+			} );
 
-		return wp.element.createElement( 'div', { className: 'shanuman-va-dashboard', style: { maxWidth: '900px', marginTop: '20px' } }, 
-			wp.element.createElement( 'div', { className: 'shanuman-va-stats-container', style: { display: 'flex', gap: '25px', background: '#fff', padding: '20px', border: '1px solid #ccd0d4', borderRadius: '4px', marginBottom: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' } },
-				wp.element.createElement( 'div', null, wp.element.createElement( 'strong', { style: { color: totalUnread > 0 ? alertColor : '#1d2327', fontSize: '20px', display: 'block' } }, totalUnread ), wp.element.createElement( 'span', { style: { fontSize: '13px', color: '#646970' } }, 'Unread Items' ) ),
-				wp.element.createElement( 'div', { style: { borderLeft: '1px solid #ccd0d4', paddingLeft: '25px' } }, wp.element.createElement( 'strong', { style: { fontSize: '20px', display: 'block', color: '#1d2327' } }, totalPending ), wp.element.createElement( 'span', { style: { fontSize: '13px', color: '#646970' } }, 'Pending Pins' ) ),
-				wp.element.createElement( 'div', { style: { borderLeft: '1px solid #ccd0d4', paddingLeft: '25px' } }, wp.element.createElement( 'strong', { style: { fontSize: '20px', display: 'block', color: '#1d2327' } }, totalResolved ), wp.element.createElement( 'span', { style: { fontSize: '13px', color: '#646970' } }, 'Approved' ) )
-			),
-			wp.element.createElement( 'div', { className: 'shanuman-va-controls-container', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' } },
-				wp.element.createElement( 'div', { style: { display: 'flex', gap: '10px' } },
-					wp.element.createElement( 'button', { className: `button ${ activeTab === 'pending' ? 'button-primary' : '' }`, style: activeTab === 'pending' ? { backgroundColor: shanumanVaConfig.buttonColor, borderColor: shanumanVaConfig.buttonColor } : {}, onClick: () => setActiveTab( 'pending' ) }, 'Pending Feedback' ),
-					wp.element.createElement( 'button', { className: `button ${ activeTab === 'resolved' ? 'button-primary' : '' }`, style: activeTab === 'resolved' ? { backgroundColor: shanumanVaConfig.buttonColor, borderColor: shanumanVaConfig.buttonColor } : {}, onClick: () => setActiveTab( 'resolved' ) }, 'Approved' )
-				),
-				Object.keys( grouped ).length > 0 && wp.element.createElement( 'div', { style: { display: 'flex', gap: '10px' } }, wp.element.createElement( 'button', { className: 'button', onClick: handleExpandAll }, 'Expand All' ), wp.element.createElement( 'button', { className: 'button', onClick: handleCollapseAll }, 'Collapse All' ) )
-			),
-			Object.keys( grouped ).length === 0 ? wp.element.createElement( 'div', { style: { padding: '20px', background: '#fff', border: '1px solid #ccd0d4', borderRadius: '4px' } }, wp.element.createElement( 'p', null, `No ${ activeTab === 'pending' ? 'pending' : 'approved' } annotations found.` ) ) : 
-			Object.keys( grouped ).map( url => {
-				const urlPins = grouped[url];
-				const isExpanded = expandedUrls[url];
-				
-				// Group indicator includes unread status of both replies and new parent pins
-				const groupHasUnread = urlPins.some( p => {
-					const uid = parseInt( shanumanVaConfig.currentUserId, 10 );
-					const isParentUnread = ( uid !== parseInt( p.author_id, 10 ) ) && !( Array.isArray( p.seen_by ) ? p.seen_by : [] ).includes( uid ) && p.status === 'saved';
-					const hasUnreadReply = ( p.replies || [] ).some( r => parseInt( r.user_id, 10 ) !== uid && !( r.seen_by || [] ).includes( uid ) );
-					return isParentUnread || hasUnreadReply;
-				});
+		const selectFilter = ( filterKey ) => {
+			const nextFilter = activeTab === filterKey && ( filterKey === 'unread' || filterKey === 'flagged' ) ? 'pending' : filterKey;
+			setFocusedPinId( null );
+			setActiveTab( nextFilter );
+		};
 
-				const groupHasFlag = urlPins.some( p => p.flagged );
-				const groupTitle = formatGroupTitle( url, urlPins[0]?.page_title ); 
+		const emptyLabels = {
+			pending: 'pending',
+			resolved: 'approved',
+			unread: 'unread',
+			flagged: 'flagged',
+		};
 
-				return wp.element.createElement( 'div', { key: url, style: { marginBottom: '20px', border: '1px solid #ccd0d4', background: '#fff', borderRadius: '4px', overflow: 'hidden' } },
-					wp.element.createElement( 'div', { style: { padding: '15px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8f9f9', borderBottom: isExpanded ? '1px solid #ccd0d4' : 'none', cursor: 'pointer' }, onClick: () => toggleUrl( url ) },
-						wp.element.createElement( 'div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } }, 
-							wp.element.createElement( 'strong', { style: { fontSize: '16px', color: '#1d2327' }, title: url }, `${ groupTitle } (${ urlPins.length } pins)` ),
-							groupHasUnread && !isExpanded && wp.element.createElement( 'div', { style: { width: '8px', height: '8px', backgroundColor: alertColor, borderRadius: '50%' } } ),
-							groupHasFlag && wp.element.createElement( FlagIcon, { isFlagged: true } ) 
+		if ( loading ) {
+			return wp.element.createElement( 'div', { className: 'shanuman-va-empty-state' }, 'Loading feedback threads...' );
+		}
+
+		return wp.element.createElement(
+			'div',
+			{ className: 'shanuman-va-dashboard' },
+			confirmModal &&
+				wp.element.createElement(
+					'div',
+					{
+						className: 'shanuman-va-modal-backdrop',
+						role: 'dialog',
+						'aria-modal': 'true',
+						'aria-labelledby': 'shanuman-va-modal-title',
+						onClick: () => setConfirmModal( null ),
+					},
+					wp.element.createElement(
+						'div',
+						{
+							className: 'shanuman-va-modal-card',
+							onClick: ( e ) => e.stopPropagation(),
+						},
+						wp.element.createElement(
+							'div',
+							{ className: 'shanuman-va-modal-head' },
+							wp.element.createElement(
+								'span',
+								{ className: 'shanuman-va-modal-icon', 'aria-hidden': 'true' },
+								wp.element.createElement(
+									'svg',
+									{
+										viewBox: '0 0 24 24',
+										width: '18',
+										height: '18',
+										stroke: 'currentColor',
+										strokeWidth: '2',
+										fill: 'none',
+										strokeLinecap: 'round',
+										strokeLinejoin: 'round',
+									},
+									wp.element.createElement( 'path', { d: 'M3 6h18' } ),
+									wp.element.createElement( 'path', { d: 'M8 6V4h8v2' } ),
+									wp.element.createElement( 'path', { d: 'M19 6l-1 14H6L5 6' } )
+								)
+							),
+							wp.element.createElement( 'h3', { id: 'shanuman-va-modal-title' }, confirmModal.title )
 						),
-						wp.element.createElement( 'div', { style: { display: 'flex', alignItems: 'center', gap: '15px' } },
-							shanumanVaConfig.isAdmin && wp.element.createElement( 'button', { className: 'button', style: { color: '#d63638', borderColor: '#d63638' }, onClick: ( e ) => { e.stopPropagation(); handleBulkDelete( url ); } }, 'Bulk Delete Group' ),
-							wp.element.createElement( 'span', { className: 'dashicons dashicons-arrow-' + ( isExpanded ? 'up' : 'down' ), style: { color: '#8c8f94' } } )
+						wp.element.createElement( 'p', { className: 'shanuman-va-modal-msg' }, confirmModal.message ),
+						wp.element.createElement(
+							'div',
+							{ className: 'shanuman-va-modal-actions' },
+							wp.element.createElement(
+								'button',
+								{
+									type: 'button',
+									className: 'shanuman-va-btn',
+									onClick: () => setConfirmModal( null ),
+								},
+								'Cancel'
+							),
+							wp.element.createElement(
+								'button',
+								{
+									type: 'button',
+									className: 'shanuman-va-btn shanuman-va-btn-danger-solid',
+									onClick: confirmModal.onConfirm,
+									autoFocus: true,
+								},
+								confirmModal.confirmLabel || 'Delete'
+							)
 						)
+					)
+				),
+			// 4-Card Clickable KPI Filter Strip (aligned 1-to-1 with filter tabs below)
+			wp.element.createElement(
+				'div',
+				{ className: 'shanuman-va-kpi-grid' },
+				wp.element.createElement(
+					'button',
+					{
+						type: 'button',
+						className: `shanuman-va-kpi-card ${ activeTab === 'pending' ? 'is-active' : '' }`,
+						style: activeTab === 'pending' ? { borderColor: primaryColor } : {},
+						onClick: () => selectFilter( 'pending' ),
+						title: 'Filter by pending pins',
+					},
+					wp.element.createElement( 'span', { className: 'shanuman-va-kpi-num', style: { color: primaryColor } }, totalPending ),
+					wp.element.createElement( 'span', { className: 'shanuman-va-kpi-label' }, 'Pending Pins' )
+				),
+				wp.element.createElement(
+					'button',
+					{
+						type: 'button',
+						className: `shanuman-va-kpi-card ${ activeTab === 'resolved' ? 'is-active' : '' }`,
+						style: activeTab === 'resolved' ? { borderColor: accentColor } : {},
+						onClick: () => selectFilter( 'resolved' ),
+						title: 'Filter by approved pins',
+					},
+					wp.element.createElement( 'span', { className: 'shanuman-va-kpi-num', style: { color: accentColor } }, totalResolved ),
+					wp.element.createElement( 'span', { className: 'shanuman-va-kpi-label' }, 'Approved' )
+				),
+				wp.element.createElement(
+					'button',
+					{
+						type: 'button',
+						className: `shanuman-va-kpi-card ${ activeTab === 'unread' ? 'is-active' : '' }`,
+						style: activeTab === 'unread' ? { borderColor: alertColor } : {},
+						onClick: () => selectFilter( 'unread' ),
+						title: 'Filter by unread feedback',
+					},
+					wp.element.createElement( 'span', { className: 'shanuman-va-kpi-num', style: { color: totalUnread > 0 ? alertColor : '#0f172a' } }, totalUnread ),
+					wp.element.createElement( 'span', { className: 'shanuman-va-kpi-label' }, 'Unread Items' )
+				),
+				wp.element.createElement(
+					'button',
+					{
+						type: 'button',
+						className: `shanuman-va-kpi-card ${ activeTab === 'flagged' ? 'is-active' : '' }`,
+						style: activeTab === 'flagged' ? { borderColor: alertColor } : {},
+						onClick: () => selectFilter( 'flagged' ),
+						title: 'Filter by flagged priority (High → Low)',
+					},
+					wp.element.createElement( 'span', { className: 'shanuman-va-kpi-num', style: { color: totalFlagged > 0 ? alertColor : '#0f172a' } }, totalFlagged ),
+					wp.element.createElement( 'span', { className: 'shanuman-va-kpi-label' }, 'Flagged Priority' )
+				)
+			),
+
+			// Toolbar: Status Tabs + Page Dropdown Filter + Admin Bulk Delete
+			wp.element.createElement(
+				'div',
+				{ className: 'shanuman-va-toolbar' },
+				wp.element.createElement(
+					'div',
+					{ className: 'shanuman-va-tab-group' },
+					wp.element.createElement(
+						'button',
+						{
+							type: 'button',
+							className: `shanuman-va-tab-btn ${ activeTab === 'pending' ? 'is-active' : '' }`,
+							onClick: () => selectFilter( 'pending' ),
+						},
+						`Pending (${ totalPending })`
 					),
-					isExpanded && wp.element.createElement( 'div', { style: { padding: '15px', display: 'flex', flexDirection: 'column', gap: '20px' } },
-						urlPins.map( pin => {
+					wp.element.createElement(
+						'button',
+						{
+							type: 'button',
+							className: `shanuman-va-tab-btn ${ activeTab === 'resolved' ? 'is-active' : '' }`,
+							onClick: () => selectFilter( 'resolved' ),
+						},
+						`Approved (${ totalResolved })`
+					),
+					wp.element.createElement(
+						'button',
+						{
+							type: 'button',
+							className: `shanuman-va-tab-btn ${ activeTab === 'unread' ? 'is-active' : '' }`,
+							onClick: () => selectFilter( 'unread' ),
+						},
+						`Unread (${ totalUnread })`
+					),
+					wp.element.createElement(
+						'button',
+						{
+							type: 'button',
+							className: `shanuman-va-tab-btn ${ activeTab === 'flagged' ? 'is-active' : '' }`,
+							onClick: () => selectFilter( 'flagged' ),
+						},
+						`Flagged (${ totalFlagged })`
+					)
+				),
+				wp.element.createElement(
+					'div',
+					{ className: 'shanuman-va-tool-actions' },
+					wp.element.createElement(
+						'div',
+						{ className: 'shanuman-va-search-wrap' },
+						wp.element.createElement( 'input', {
+							type: 'search',
+							className: 'shanuman-va-search-input',
+							placeholder: 'Search feedback, replies, or authors...',
+							value: searchQuery,
+							onChange: ( e ) => setSearchQuery( e.target.value ),
+							'aria-label': 'Search annotations',
+						} ),
+						searchQuery &&
+							wp.element.createElement(
+								'button',
+								{
+									type: 'button',
+									className: 'shanuman-va-search-clear',
+									onClick: () => setSearchQuery( '' ),
+									title: 'Clear search',
+									'aria-label': 'Clear search',
+								},
+								'\u00D7'
+							)
+					),
+					pageOptions.length > 1 &&
+						wp.element.createElement(
+							'select',
+							{
+								className: 'shanuman-va-select',
+								value: selectedPage,
+								onChange: ( e ) => setSelectedPage( e.target.value ),
+								'aria-label': 'Filter annotations by page',
+							},
+							wp.element.createElement( 'option', { value: 'all' }, 'All Pages' ),
+							pageOptions.map( ( url ) =>
+								wp.element.createElement( 'option', { key: url, value: url }, pageMap[ url ] )
+							)
+						),
+					shanumanVaConfig.isAdmin &&
+						filteredPins.length > 0 &&
+						wp.element.createElement(
+							'button',
+							{
+								type: 'button',
+								className: 'shanuman-va-btn shanuman-va-btn-sm shanuman-va-btn-danger',
+								onClick: handleBulkDeleteVisible,
+							},
+							`Bulk Delete (${ filteredPins.length })`
+						)
+				)
+			),
+
+			// Flat Card Stream with Page Name Badge on Every Card
+			filteredPins.length === 0
+				? wp.element.createElement(
+						'div',
+						{ className: 'shanuman-va-empty-state' },
+						normalizedQuery
+							? `No ${ emptyLabels[ activeTab ] || activeTab } annotations match "${ searchQuery.trim() }".`
+							: `No ${ emptyLabels[ activeTab ] || activeTab } annotations found${ selectedPage !== 'all' ? ' on this page' : '' }.`
+				  )
+				: wp.element.createElement(
+						'div',
+						{ className: 'shanuman-va-cards-stream' },
+						filteredPins.map( ( pin ) => {
 							const currentUserId = parseInt( shanumanVaConfig.currentUserId, 10 );
 							const isApproved = pin.status === 'approved';
 							const isReopened = pin.status === 'reopened';
 							const isAuthor = currentUserId > 0 && currentUserId === parseInt( pin.author_id, 10 );
 							const canDelete = shanumanVaConfig.isAdmin || isAuthor;
 
-							// Detect if the pin itself is unread for the badge
 							const pinSeenBy = Array.isArray( pin.seen_by ) ? pin.seen_by : [];
-							const isPinUnread = !isAuthor && !pinSeenBy.includes( currentUserId ) && pin.status === 'saved';
+							const isPinUnread = ! isAuthor && ! pinSeenBy.includes( currentUserId ) && pin.status === 'saved';
+							const pageLabel = formatPageName( pin.url, pin.page_title );
 
-							let borderColor = shanumanVaConfig.buttonColor;
-							if ( isApproved ) borderColor = shanumanVaConfig.accentColor;
-							else if ( isReopened ) borderColor = shanumanVaConfig.reopenColor;
-							else if ( isPinUnread ) borderColor = alertColor; // Turn card border red if unread
+							let borderColor = primaryColor;
+							let statusBadgeClass = 'shanuman-va-badge-open';
+							let statusLabel = 'Open';
+							if ( isApproved ) {
+								borderColor = accentColor;
+								statusBadgeClass = 'shanuman-va-badge-approved';
+								statusLabel = 'Approved';
+							} else if ( isReopened ) {
+								borderColor = reopenColor;
+								statusBadgeClass = 'shanuman-va-badge-reopened';
+								statusLabel = 'Reopened';
+							} else if ( isPinUnread ) {
+								borderColor = alertColor;
+							}
 
-							const isPosting = submittingReply[pin.id] || false;
+							const isPosting = submittingReply[ pin.id ] || false;
 							const isFading = fadingOutId === pin.id;
-							
-							return wp.element.createElement( 'div', { key: pin.id, className: `shanuman-va-thread-item ${ isFading ? 'fade-out' : '' }`, style: { padding: '15px', borderLeft: `4px solid ${ borderColor }`, background: '#fcfcfc', borderRadius: '4px', border: '1px solid #e2e4e7', transition: 'border-color 0.3s ease' } },
-								wp.element.createElement( 'div', { className: 'shanuman-va-pin-header', style: { display: 'flex', justifyContent: 'space-between', marginBottom: '10px' } },
-									wp.element.createElement( 'div', { style: { fontSize: '13px', color: '#646970', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' } }, 
-										wp.element.createElement( 'strong', { style: { color: '#1d2327' } }, `Pin #${ pin.id }` ),
-										wp.element.createElement( 'span', null, '\u2022' ),
-										wp.element.createElement( 'span', null, pin.author_name || 'Reviewer' ),
-										wp.element.createElement( 'span', null, '\u2022' ),
-										wp.element.createElement( 'span', null, pin.date ),
-										
-										// New Feedback Badge
-										isPinUnread && wp.element.createElement( 'span', { 
-											title: 'Mark as read',
-											onMouseEnter: () => handlePinBadgeHover( pin.id, isPinUnread ),
-											style: { background: alertColor, color: '#fff', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 'bold', cursor: 'help', transition: 'background 0.3s ease' } 
-										}, 'New Feedback' ),
-										
-										// Orphan Warning Badge
-										pin.orphaned && wp.element.createElement( 'span', { style: { background: '#8c8f94', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 'bold' } }, 'Element Deleted' ),
-										
-										wp.element.createElement( FlagIcon, { isFlagged: pin.flagged, onClick: () => handleToggleFlag( pin.id ) } )
+							const isHighlighted = highlightedPinId !== null && parseInt( pin.id, 10 ) === highlightedPinId;
+
+							return wp.element.createElement(
+								'div',
+								{
+									key: pin.id,
+									id: `shanuman-va-card-${ pin.id }`,
+									className: `shanuman-va-thread-item ${ isFading ? 'fade-out' : '' } ${ isHighlighted ? 'is-highlighted' : '' }`,
+									style: { borderLeftColor: borderColor },
+								},
+								wp.element.createElement(
+									'div',
+									{ className: 'shanuman-va-pin-header' },
+									wp.element.createElement(
+										'div',
+										{ className: 'shanuman-va-pin-meta-stack' },
+										wp.element.createElement(
+											'div',
+											{ className: 'shanuman-va-pin-meta' },
+											wp.element.createElement( 'strong', null, `Pin #${ pin.id }` ),
+											wp.element.createElement(
+												'span',
+												{
+													className: 'shanuman-va-badge shanuman-va-badge-page',
+													title: `Page URL: ${ pin.url || '/' }`,
+												},
+												`Page: ${ pageLabel }`
+											),
+											wp.element.createElement( 'span', { className: `shanuman-va-badge ${ statusBadgeClass }` }, statusLabel ),
+											wp.element.createElement( FlagIcon, { priority: normalizePriority( pin ), showPill: true, archived: isApproved, onClick: isApproved ? undefined : () => handleToggleFlag( pin.id ) } ),
+											wp.element.createElement( EnvBadge, { env: pin.env } )
+										),
+										wp.element.createElement(
+											'div',
+											{ className: 'shanuman-va-pin-submeta' },
+											wp.element.createElement( 'span', { className: 'shanuman-va-pin-author' }, pin.author_name || 'Reviewer' ),
+											wp.element.createElement( 'span', null, '\u2022' ),
+											wp.element.createElement( 'span', null, pin.date ),
+											isPinUnread &&
+												wp.element.createElement(
+													'button',
+													{
+														type: 'button',
+														title: 'Click to mark as read',
+														onClick: () => handleMarkPinRead( pin, isPinUnread ),
+														className: 'shanuman-va-badge shanuman-va-badge-alert shanuman-va-badge-clickable',
+													},
+													'New Feedback'
+												),
+											pin.orphaned &&
+												wp.element.createElement( 'span', { className: 'shanuman-va-badge shanuman-va-badge-orphan' }, 'Element Deleted' )
+										)
 									),
-									wp.element.createElement( 'div', { className: 'shanuman-va-pin-actions', style: { display: 'flex', gap: '10px' } },
-										( ! isApproved && ! pin.orphaned ) && wp.element.createElement( 'a', { href: ( pin.url || '/' ) + ( ( pin.url || '/' ).includes( '?' ) ? '&' : '?' ) + 'shanuman_va_open_pin=' + pin.id, target: '_blank', className: 'button button-link', style: { color: shanumanVaConfig.buttonColor, textDecoration: 'none', padding: 0, fontWeight: 'bold' } }, 'View' ),
-										! isApproved && wp.element.createElement( 'button', { className: 'button button-link', style: { color: shanumanVaConfig.accentColor, textDecoration: 'none', padding: 0, fontWeight: 'bold' }, onClick: () => handleAction( pin.id, 'approve' ) }, 'Approve' ),
-										isApproved && wp.element.createElement( 'button', { className: 'button button-link', style: { color: shanumanVaConfig.reopenColor, textDecoration: 'none', padding: 0, fontWeight: 'bold' }, onClick: () => handleAction( pin.id, 'reopen' ) }, 'Reopen' ),
-										canDelete && wp.element.createElement( 'button', { className: 'button button-link', style: { color: '#d63638', textDecoration: 'none', padding: 0 }, onClick: () => handleAction( pin.id, 'DELETE' ) }, 'Delete' )
+									wp.element.createElement(
+										'div',
+										{ className: 'shanuman-va-pin-actions' },
+										isPinUnreadForUser( pin ) &&
+											wp.element.createElement(
+												'button',
+												{
+													type: 'button',
+													className: 'shanuman-va-btn shanuman-va-btn-sm shanuman-va-btn-mark-read',
+													onClick: () => handleMarkThreadRead( pin ),
+													title: 'Mark this thread as read',
+												},
+												'Mark Read'
+											),
+										! isApproved &&
+											! pin.orphaned &&
+											wp.element.createElement(
+												'a',
+												{
+													href: ( pin.url || '/' ) + ( ( pin.url || '/' ).includes( '?' ) ? '&' : '?' ) + 'shanuman_va_open_pin=' + pin.id,
+													className: 'shanuman-va-btn shanuman-va-btn-sm shanuman-va-btn-outline-primary',
+												},
+												'View Pin'
+											),
+										! isApproved &&
+											pin.orphaned &&
+											wp.element.createElement(
+												'a',
+												{
+													href: ( pin.url || '/' ) + ( ( pin.url || '/' ).includes( '?' ) ? '&' : '?' ) + 'shanuman_va_open_orphans=1',
+													className: 'shanuman-va-btn shanuman-va-btn-sm shanuman-va-btn-outline-primary',
+													title: 'Open this page and slide open the Lost & Found drawer',
+												},
+												'View Page'
+											),
+										! pin.orphaned &&
+											wp.element.createElement(
+												'button',
+												{
+													type: 'button',
+													className: 'shanuman-va-btn shanuman-va-btn-sm',
+													onClick: () => handleCopyPinLink( pin ),
+													title: 'Copy direct link to this pin',
+												},
+												copiedPinId === pin.id ? 'Copied!' : 'Copy Link'
+											),
+										! isApproved &&
+											wp.element.createElement(
+												'button',
+												{
+													type: 'button',
+													className: 'shanuman-va-btn shanuman-va-btn-sm shanuman-va-btn-outline-approved',
+													onClick: () => handleAction( pin.id, 'approve' ),
+												},
+												'\u2713 Approve'
+											),
+										isApproved &&
+											wp.element.createElement(
+												'button',
+												{
+													type: 'button',
+													className: 'shanuman-va-btn shanuman-va-btn-sm shanuman-va-btn-reopen',
+													onClick: () => handleAction( pin.id, 'reopen' ),
+												},
+												'Reopen'
+											),
+										canDelete &&
+											wp.element.createElement(
+												'button',
+												{
+													type: 'button',
+													className: 'shanuman-va-btn shanuman-va-btn-sm shanuman-va-btn-danger',
+													onClick: () => handleAction( pin.id, 'DELETE' ),
+												},
+												'Delete'
+											)
 									)
 								),
-								wp.element.createElement( 'p', { style: { fontSize: '14px', marginTop: 0, color: '#2c3338', fontWeight: isPinUnread ? 'bold' : 'normal' } }, pin.comment ),
-								pin.replies && pin.replies.length > 0 && wp.element.createElement( 'div', { style: { marginLeft: '10px', paddingLeft: '15px', borderLeft: `2px solid ${ borderColor }`, marginTop: '15px' } },
-									pin.replies.map( r => {
-										const isReplyAuthor = parseInt( r.user_id, 10 ) === currentUserId;
-										const canDeleteReply = isReplyAuthor || shanumanVaConfig.isAdmin;
-										const isEditing = editingReplyId === r.id;
-										const isUnread = !isReplyAuthor && !( r.seen_by || [] ).includes( currentUserId );
-										const showBadge = isUnread || r.is_edited;
-										const badgeColor = isUnread ? alertColor : '#a7aaad';
-
-										return wp.element.createElement( 'div', { key: r.id, style: { marginBottom: '12px' } },
-											wp.element.createElement( 'div', { className: 'shanuman-va-reply-header', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' } },
-												wp.element.createElement( 'div', { style: { fontSize: '12px', color: '#646970', display: 'flex', alignItems: 'center', flexWrap: 'wrap' } }, 
-													wp.element.createElement( 'strong', null, r.author_name ), wp.element.createElement( 'span', null, ` \u2022 ${ r.date }` ),
-													showBadge && wp.element.createElement( 'span', { 
-														title: r.is_edited ? `Original: ${ r.original_content }` : 'Mark as read',
-														onMouseEnter: () => handleBadgeHover( pin.id, r.id, isUnread ),
-														style: { color: badgeColor, marginLeft: '6px', cursor: 'help', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: isUnread ? 'bold' : 'normal', transition: 'color 0.3s ease' }
-													}, `\u2022 ${ isUnread && !r.is_edited ? 'New' : 'Edited' }`, wp.element.createElement( 'span', { style: { display: 'inline-flex', justifyContent: 'center', alignItems: 'center', width: '14px', height: '14px', background: badgeColor, color: '#fff', borderRadius: '50%', fontSize: '10px', fontWeight: 'bold', fontStyle: 'normal' } }, isUnread && !r.is_edited ? '!' : 'i' ) )
-												),
-												!isEditing && wp.element.createElement( 'div', { style: { display: 'flex', gap: '8px' } },
-													isReplyAuthor && wp.element.createElement( 'button', { className: 'button button-link', style: { color: shanumanVaConfig.buttonColor, padding: 0, fontSize: '11px', textDecoration: 'none' }, onClick: () => { setEditingReplyId( r.id ); setEditReplyText( r.content ); } }, 'Edit' ),
-													canDeleteReply && wp.element.createElement( 'button', { className: 'button button-link', style: { color: '#d63638', padding: 0, fontSize: '11px', textDecoration: 'none' }, onClick: () => handleDeleteReply( pin.id, r.id ) }, 'Delete' )
-												)
-											),
-											isEditing ? wp.element.createElement( 'div', { style: { marginTop: '4px' } }, wp.element.createElement( 'textarea', { value: editReplyText, onChange: ( e ) => setEditReplyText( e.target.value ), rows: 2, style: { width: '100%', padding: '8px', border: `1px solid ${ shanumanVaConfig.buttonColor }`, borderRadius: '4px', fontSize: '13px' } } ), wp.element.createElement( 'div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '6px', marginTop: '6px' } }, wp.element.createElement( 'button', { className: 'button', onClick: () => { setEditingReplyId( null ); setEditReplyText( '' ); } }, 'Cancel' ), wp.element.createElement( 'button', { className: 'button button-primary', style: { backgroundColor: shanumanVaConfig.buttonColor, borderColor: shanumanVaConfig.buttonColor }, onClick: () => handleSaveEdit( pin.id, r.id ) }, 'Save' ) ) ) : wp.element.createElement( 'div', { style: { fontSize: '13px', color: '#2c3338', fontWeight: isUnread ? 'bold' : 'normal' } }, r.content )
-										);
-									} )
+								wp.element.createElement(
+									'p',
+									{ className: 'shanuman-va-pin-comment', style: { fontWeight: isPinUnread ? '600' : '400' } },
+									pin.comment
 								),
-								wp.element.createElement( 'div', { style: { marginTop: '15px', display: 'flex', gap: '10px', alignItems: 'flex-start' } },
-									wp.element.createElement( 'textarea', { value: replyText[pin.id] || '', onChange: ( e ) => setReplyText( { ...replyText, [pin.id]: e.target.value } ), placeholder: 'Write a reply...', rows: 2, style: { flex: 1, padding: '8px', border: '1px solid #8c8f94', borderRadius: '4px', fontSize: '13px' } } ),
-									wp.element.createElement( 'button', { disabled: isPosting, className: 'button button-primary', style: { backgroundColor: shanumanVaConfig.buttonColor, borderColor: shanumanVaConfig.buttonColor, opacity: isPosting ? 0.6 : 1 }, onClick: () => handleReply( pin.id ) }, isPosting ? 'Posting...' : 'Reply' )
+								pin.replies &&
+									pin.replies.length > 0 &&
+									wp.element.createElement(
+										'div',
+										{ className: 'shanuman-va-replies-list', style: { borderLeftColor: borderColor } },
+										pin.replies.map( ( r ) => {
+											const isReplyAuthor = parseInt( r.user_id, 10 ) === currentUserId;
+											const canDeleteReply = isReplyAuthor || shanumanVaConfig.isAdmin;
+											const isEditing = editingReplyId === r.id;
+											const isUnread = ! isReplyAuthor && ! ( r.seen_by || [] ).includes( currentUserId );
+											const showBadge = isUnread || r.is_edited;
+											const badgeColor = isUnread ? alertColor : '#64748b';
+
+											return wp.element.createElement(
+												'div',
+												{ key: r.id, className: 'shanuman-va-reply-item' },
+												wp.element.createElement(
+													'div',
+													{ className: 'shanuman-va-reply-header' },
+													wp.element.createElement(
+														'div',
+														{ className: 'shanuman-va-reply-meta' },
+														wp.element.createElement( 'strong', null, r.author_name ),
+														wp.element.createElement( 'span', null, `\u2022 ${ r.date }` ),
+														showBadge &&
+															wp.element.createElement(
+																isUnread ? 'button' : 'span',
+																{
+																	type: isUnread ? 'button' : undefined,
+																	title: r.is_edited
+																		? `Original: ${ r.original_content }${ isUnread ? ' (Click to mark as read)' : '' }`
+																		: 'Click to mark as read',
+																	onClick: isUnread ? () => handleMarkReplyRead( pin, r.id, isUnread ) : undefined,
+																	style: {
+																		background: 'transparent',
+																		border: 'none',
+																		padding: 0,
+																		color: badgeColor,
+																		cursor: isUnread ? 'pointer' : 'help',
+																		display: 'inline-flex',
+																		alignItems: 'center',
+																		gap: '4px',
+																		fontSize: 'inherit',
+																		fontFamily: 'inherit',
+																		fontWeight: isUnread ? '700' : '600',
+																	},
+																},
+																`\u2022 ${ isUnread && ! r.is_edited ? 'New' : 'Edited' }`,
+																wp.element.createElement(
+																	'span',
+																	{
+																		style: {
+																			display: 'inline-flex',
+																			justifyContent: 'center',
+																			alignItems: 'center',
+																			width: '15px',
+																			height: '15px',
+																			background: badgeColor,
+																			color: '#fff',
+																			borderRadius: '50%',
+																			fontSize: '10px',
+																			fontWeight: '700',
+																		},
+																	},
+																	isUnread && ! r.is_edited ? '!' : 'i'
+																)
+															)
+													),
+													! isEditing &&
+														wp.element.createElement(
+															'div',
+															{ style: { display: 'flex', gap: '6px' } },
+															isReplyAuthor &&
+																wp.element.createElement(
+																	'button',
+																	{
+																		type: 'button',
+																		className: 'shanuman-va-btn shanuman-va-btn-sm',
+																		onClick: () => {
+																			setEditingReplyId( r.id );
+																			setEditReplyText( r.content );
+																		},
+																	},
+																	'Edit'
+																),
+															canDeleteReply &&
+																wp.element.createElement(
+																	'button',
+																	{
+																		type: 'button',
+																		className: 'shanuman-va-btn shanuman-va-btn-sm shanuman-va-btn-danger',
+																		onClick: () => handleDeleteReply( pin.id, r.id ),
+																	},
+																	'Delete'
+																)
+														)
+												),
+												isEditing
+													? wp.element.createElement(
+															'div',
+															{ style: { marginTop: '6px' } },
+															wp.element.createElement( 'textarea', {
+																className: 'shanuman-va-textarea',
+																value: editReplyText,
+																onChange: ( e ) => setEditReplyText( e.target.value ),
+																rows: 2,
+															} ),
+															wp.element.createElement(
+																'div',
+																{ style: { display: 'flex', justifyContent: 'flex-end', gap: '6px', marginTop: '6px' } },
+																wp.element.createElement(
+																	'button',
+																	{
+																		type: 'button',
+																		className: 'shanuman-va-btn shanuman-va-btn-sm',
+																		onClick: () => {
+																			setEditingReplyId( null );
+																			setEditReplyText( '' );
+																		},
+																	},
+																	'Cancel'
+																),
+																wp.element.createElement(
+																	'button',
+																	{
+																		type: 'button',
+																		className: 'shanuman-va-btn shanuman-va-btn-sm shanuman-va-btn-primary',
+																		onClick: () => handleSaveEdit( pin.id, r.id ),
+																	},
+																	'Save Reply'
+																)
+															)
+													  )
+													: wp.element.createElement(
+															'div',
+															{ className: 'shanuman-va-reply-text', style: { fontWeight: isUnread ? '600' : '400' } },
+															r.content
+													  )
+											);
+										} )
+									),
+								wp.element.createElement(
+									'div',
+									{ className: 'shanuman-va-reply-composer' },
+									wp.element.createElement( 'textarea', {
+										className: 'shanuman-va-textarea shanuman-va-reply-input-inline',
+										value: replyText[ pin.id ] || '',
+										onChange: ( e ) => {
+											const el = e.target;
+											el.style.height = '38px';
+											if ( el.scrollHeight > 38 ) {
+												el.style.height = `${ Math.min( el.scrollHeight, 140 ) }px`;
+											}
+											setReplyText( { ...replyText, [ pin.id ]: el.value } );
+										},
+										onKeyDown: ( e ) => {
+											if ( e.key === 'Enter' && ! e.shiftKey ) {
+												e.preventDefault();
+												if ( ! isPosting ) {
+													handleReply( pin.id );
+												}
+											}
+										},
+										placeholder: 'Write a reply...',
+										rows: 1,
+									} ),
+									wp.element.createElement(
+										'button',
+										{
+											type: 'button',
+											disabled: isPosting,
+											className: 'shanuman-va-btn shanuman-va-btn-primary shanuman-va-btn-post-reply',
+											style: { opacity: isPosting ? 0.6 : 1 },
+											onClick: () => handleReply( pin.id ),
+										},
+										isPosting ? 'Posting...' : 'Post Reply'
+									)
 								)
 							);
 						} )
-					)
-				);
-			} )
+				  )
 		);
 	};
 
-	// Attach strictly to the frontend wrapper ID
 	const rootNode = document.getElementById( 'shanuman-va-admin-app' );
-	if ( rootNode ) wp.element.render( wp.element.createElement( AdminDashboard ), rootNode );
-
+	if ( rootNode ) {
+		wp.element.render( wp.element.createElement( AdminDashboard ), rootNode );
+	}
 } )( wp );
