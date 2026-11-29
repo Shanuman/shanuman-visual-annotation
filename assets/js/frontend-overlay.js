@@ -38,7 +38,12 @@
 		#shanuman-va-toolbar-dock { position: fixed !important; bottom: 20px !important; left: 20px !important; right: 20px !important; z-index: 999999 !important; display: flex !important; justify-content: space-between !important; align-items: center !important; gap: 12px !important; pointer-events: none !important; box-sizing: border-box !important; }
 		#shanuman-va-bottom-left-toolbar, #shanuman-va-bottom-right-toolbar { position: static !important; pointer-events: none !important; display: flex !important; flex-wrap: wrap !important; gap: 10px !important; align-items: center !important; }
 		#shanuman-va-bottom-left-toolbar > *, #shanuman-va-bottom-right-toolbar > * { pointer-events: auto !important; }
-		@media (max-width: 768px) {
+		@media (max-width: 820px) and (min-width: 541px) {
+			#shanuman-va-toolbar-dock { bottom: 14px !important; left: 12px !important; right: 12px !important; gap: 6px !important; flex-direction: row !important; justify-content: space-between !important; }
+			#shanuman-va-bottom-left-toolbar, #shanuman-va-bottom-right-toolbar { flex-wrap: nowrap !important; gap: 6px !important; }
+			#shanuman-va-bottom-left-toolbar button, #shanuman-va-bottom-right-toolbar button { font-size: 11px !important; padding: 7px 10px !important; border-radius: 16px !important; white-space: nowrap !important; margin: 0 !important; line-height: 1.2 !important; }
+		}
+		@media (max-width: 540px) {
 			#shanuman-va-toolbar-dock { bottom: 10px !important; left: 8px !important; right: 8px !important; flex-direction: column !important; align-items: center !important; gap: 6px !important; }
 			#shanuman-va-bottom-left-toolbar, #shanuman-va-bottom-right-toolbar { width: 100% !important; justify-content: center !important; gap: 6px !important; }
 			#shanuman-va-bottom-left-toolbar button, #shanuman-va-bottom-right-toolbar button { font-size: 11.5px !important; padding: 7px 11px !important; border-radius: 16px !important; white-space: nowrap !important; margin: 0 !important; line-height: 1.2 !important; }
@@ -74,6 +79,9 @@
 		const headers = { 'X-WP-Nonce': cfg.nonce || '', ...extra };
 		if ( cfg.guestNonce ) {
 			headers['X-Shanuman-Guest-Nonce'] = cfg.guestNonce;
+		}
+		if ( cfg.guestSession ) {
+			headers['X-Shanuman-Guest-Session'] = cfg.guestSession;
 		}
 		return headers;
 	};
@@ -1421,7 +1429,7 @@
 				updatePinJumpList();
 				const dockEl = document.getElementById( 'shanuman-va-toolbar-dock' );
 				const dockH = dockEl ? Math.ceil( dockEl.getBoundingClientRect().height ) : 44;
-				const isMobileVp = ( document.documentElement.clientWidth || window.innerWidth ) <= 768;
+				const isMobileVp = ( document.documentElement.clientWidth || window.innerWidth ) <= 540;
 				jumpPop.style.bottom = `${ dockH + ( isMobileVp ? 18 : 28 ) }px`;
 			}
 			jumpPop.style.display = isOpen ? 'none' : 'block';
