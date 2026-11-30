@@ -3,7 +3,7 @@
  * Plugin Name: Shanuman Visual Annotation
  * Plugin URI: https://wordpress.org/plugins/shanuman-visual-annotation/
  * Description: Visual website feedback, client review & bug reporting for WordPress. Pin frontend comments onto any element with threaded replies & priority flags.
- * Version: 1.0.6
+ * Version: 1.0.7
  * Author: Shanuman
  * Author URI:
  * Text Domain: shanuman-visual-annotation
@@ -42,6 +42,55 @@ class Shanuman_Visual_Annotation {
         add_action( 'admin_init', [ $this, 'handle_reset_action' ] );
         add_action( 'transition_post_status', [ $this, 'log_post_status_change' ], 10, 3 );
         add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), [ $this, 'add_plugin_action_links' ] );
+        add_filter( 'rest_post_dispatch', [ $this, 'add_rest_nocache_headers' ], 10, 3 );
+        add_filter( 'script_loader_tag', [ $this, 'protect_script_tags_from_optimizers' ], 10, 2 );
+    }
+
+    public function add_rest_nocache_headers( $result, $server, $request ) {
+        if ( $request instanceof \WP_REST_Request && 0 === strpos( (string) $request->get_route(), '/shanuman-va/v1' ) ) {
+            if ( $result instanceof \WP_REST_Response ) {
+                $result->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0, private' );
+                $result->header( 'Pragma', 'no-cache' );
+                $result->header( 'X-LiteSpeed-Cache-Control', 'no-cache' );
+            }
+        }
+        return $result;
+    }
+
+    public function protect_script_tags_from_optimizers( $tag, $handle ) {
+        if ( in_array( $handle, [ 'shanuman-va-frontend', 'shanuman-va-admin-js' ], true ) && false === strpos( $tag, 'data-cfasync=' ) ) {
+            $tag = preg_replace(
+                '/<script\b/i',
+                '<script data-cfasync="false" data-no-optimize="1" data-no-defer="1" data-pagespeed-no-defer',
+                $tag,
+                1
+            );
+        }
+        return $tag;
+    }
+
+    public static function normalize_relative_url( $raw_url ) {
+        $raw = trim( (string) $raw_url );
+        if ( '' === $raw ) {
+            return '/';
+        }
+        // Strip any scheme/host (including protocol-relative //evil.host) and keep only the relative path.
+        if ( 0 === strpos( $raw, '//' ) ) {
+            $parsed = wp_parse_url( 'https:' . $raw, PHP_URL_PATH );
+            $path   = is_string( $parsed ) ? $parsed : '/';
+        } elseif ( preg_match( '/^[a-zA-Z][a-zA-Z0-9+.-]*:/', $raw ) ) {
+            $parsed = wp_parse_url( $raw, PHP_URL_PATH );
+            $path   = is_string( $parsed ) ? $parsed : '/';
+        } else {
+            $parsed = wp_parse_url( $raw, PHP_URL_PATH );
+            $path   = is_string( $parsed ) ? $parsed : $raw;
+        }
+        $path = rawurldecode( $path );
+        $path = '/' . ltrim( preg_replace( '#/+#', '/', $path ), '/' );
+        if ( '/' !== $path ) {
+            $path = rtrim( $path, '/' ) . '/';
+        }
+        return $path;
     }
 
     public function add_plugin_action_links( $links ) {
@@ -158,7 +207,7 @@ class Shanuman_Visual_Annotation {
             'shanuman_va_header_brand_logo_html',
             '<span class="shanuman-va-header-pin" aria-hidden="true"></span>'
         );
-        $default_badge = 'Core v1.0.6' . ( class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : '' );
+        $default_badge = 'Core v1.0.7' . ( class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : '' );
         $version_badge = apply_filters( 'shanuman_va_header_version_badge', $default_badge );
         $dashboard_sub = apply_filters( 'shanuman_va_dashboard_subtitle', 'Here are your items for today.' );
         ?>
@@ -222,12 +271,66 @@ class Shanuman_Visual_Annotation {
                         <h2 style="color: #991b1b !important;">Danger Zone / Reset Plugin</h2>
                     </div>
                     <p style="margin: 0 0 14px; color: #64748b; font-size: 13px;">Permanently delete all annotation records, activity logs, and Pro settings. This action cannot be undone.</p>
-                    <form method="post" action="" onsubmit="return confirm('Are you absolutely sure you want to wipe all annotation records and logs? This cannot be undone.');">
+                    <form id="shanuman-va-reset-form" method="post" action="">
                         <?php wp_nonce_field( 'shanuman_va_reset_action_nonce', 'shanuman_va_reset_nonce' ); ?>
                         <input type="hidden" name="shanuman_va_reset_plugin_submit" value="true" />
                         <button type="submit" name="shanuman_va_reset_btn" class="shanuman-va-btn shanuman-va-btn-danger">Delete All Data &amp; Reset Plugin</button>
                     </form>
                 </div>
+
+                <div id="shanuman-va-reset-modal" class="shanuman-va-modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="shanuman-va-reset-modal-title">
+                    <div class="shanuman-va-modal-card">
+                        <div class="shanuman-va-modal-head">
+                            <span class="shanuman-va-modal-icon" aria-hidden="true">!</span>
+                            <h3 id="shanuman-va-reset-modal-title">Reset Plugin &amp; Wipe All Data?</h3>
+                        </div>
+                        <p class="shanuman-va-modal-msg">Are you absolutely sure you want to permanently wipe all annotation records, replies, activity logs, and Pro settings? This action cannot be undone.</p>
+                        <div class="shanuman-va-modal-actions">
+                            <button type="button" id="shanuman-va-reset-cancel" class="shanuman-va-btn">Cancel</button>
+                            <button type="button" id="shanuman-va-reset-confirm" class="shanuman-va-btn shanuman-va-btn-danger">Delete All Data</button>
+                        </div>
+                    </div>
+                </div>
+                <script>
+                ( function() {
+                    var form = document.getElementById( 'shanuman-va-reset-form' );
+                    var modal = document.getElementById( 'shanuman-va-reset-modal' );
+                    var cancelBtn = document.getElementById( 'shanuman-va-reset-cancel' );
+                    var confirmBtn = document.getElementById( 'shanuman-va-reset-confirm' );
+                    if ( ! form || ! modal ) {
+                        return;
+                    }
+                    function closeModal() {
+                        modal.style.display = 'none';
+                    }
+                    form.addEventListener( 'submit', function( e ) {
+                        if ( form.dataset.confirmed === '1' ) {
+                            return;
+                        }
+                        e.preventDefault();
+                        modal.style.display = 'flex';
+                    } );
+                    if ( cancelBtn ) {
+                        cancelBtn.addEventListener( 'click', closeModal );
+                    }
+                    if ( confirmBtn ) {
+                        confirmBtn.addEventListener( 'click', function() {
+                            form.dataset.confirmed = '1';
+                            form.submit();
+                        } );
+                    }
+                    modal.addEventListener( 'click', function( e ) {
+                        if ( e.target === modal ) {
+                            closeModal();
+                        }
+                    } );
+                    document.addEventListener( 'keydown', function( e ) {
+                        if ( e.key === 'Escape' && modal.style.display === 'flex' ) {
+                            closeModal();
+                        }
+                    } );
+                } )();
+                </script>
             <?php endif; ?>
         </div>
         <?php
@@ -357,7 +460,7 @@ class Shanuman_Visual_Annotation {
                 'permission_callback' => [ $this, 'api_permission_check' ],
             ],
         ] );
-		// Endpoint for marking the parent pin itself as seen
+		// Endpoint for marking the parent pin (and optionally all replies) as seen
 		register_rest_route( $namespace, $route . '/(?P<id>\d+)/seen', [
 			[
 				'methods'             => \WP_REST_Server::CREATABLE,
@@ -365,6 +468,17 @@ class Shanuman_Visual_Annotation {
 				'permission_callback' => [ $this, 'api_permission_check' ],
 			],
 		] );
+
+        // Atomic bulk-delete endpoint for admins (avoids parallel request bursts with WAFs like Defender Pro)
+        register_rest_route( $namespace, $route . '/bulk-delete', [
+            [
+                'methods'             => \WP_REST_Server::CREATABLE,
+                'callback'            => [ $this, 'bulk_delete_annotations' ],
+                'permission_callback' => function () {
+                    return current_user_can( 'manage_options' );
+                },
+            ],
+        ] );
 
         do_action( 'shanuman_va_register_rest_routes', $namespace, $route, $this );
     }
@@ -397,7 +511,15 @@ class Shanuman_Visual_Annotation {
 
         $requested_url = $request->get_param( 'url' );
         if ( ! empty( $requested_url ) ) {
-            $meta_query[] = [ 'key' => '_shanuman_va_url', 'value' => sanitize_text_field( $requested_url ) ];
+            $sanitized_raw = sanitize_text_field( (string) $requested_url );
+            $normalized    = self::normalize_relative_url( $sanitized_raw );
+            $unslashed     = '/' === $normalized ? '/' : rtrim( $normalized, '/' );
+            $url_variants  = array_values( array_unique( array_filter( [ $sanitized_raw, $normalized, $unslashed ] ) ) );
+            $meta_query[]  = [
+                'key'     => '_shanuman_va_url',
+                'value'   => $url_variants,
+                'compare' => 'IN',
+            ];
         }
 
         $args = [
@@ -469,7 +591,7 @@ class Shanuman_Visual_Annotation {
         $xpath      = $this->truncate_text( sanitize_text_field( (string) $request->get_param( 'xpath' ) ), self::MAX_XPATH_LENGTH );
         $percentX   = floatval( $request->get_param( 'percentX' ) );
         $percentY   = floatval( $request->get_param( 'percentY' ) );
-        $url        = $this->truncate_text( sanitize_text_field( (string) $request->get_param( 'url' ) ), self::MAX_URL_LENGTH );
+        $url        = $this->truncate_text( self::normalize_relative_url( sanitize_text_field( (string) $request->get_param( 'url' ) ) ), self::MAX_URL_LENGTH );
         $page_title = $this->truncate_text( sanitize_text_field( (string) $request->get_param( 'page_title' ) ), self::MAX_TITLE_LENGTH );
 
         if ( '' === trim( $comment ) ) {
@@ -608,7 +730,7 @@ class Shanuman_Visual_Annotation {
 
         foreach ( $replies as $index => $reply ) {
             if ( isset( $reply['id'] ) && trim( $reply['id'] ) === $reply_id ) {
-                if ( (int) $reply['user_id'] !== $current_user_id ) {
+                if ( $current_user_id <= 0 || (int) $reply['user_id'] !== $current_user_id ) {
                     return new \WP_Error( 'forbidden', 'Only your own replies.', [ 'status' => 403 ] );
                 }
                 if ( empty( $reply['is_edited'] ) ) {
@@ -638,7 +760,7 @@ class Shanuman_Visual_Annotation {
         $deleted         = false;
         foreach ( $replies as $reply ) {
             if ( isset( $reply['id'] ) && trim( $reply['id'] ) === $reply_id ) {
-                if ( (int) $reply['user_id'] !== $current_user_id && ! $is_admin ) {
+                if ( ! $is_admin && ( $current_user_id <= 0 || (int) $reply['user_id'] !== $current_user_id ) ) {
                     return new \WP_Error( 'forbidden', 'Only your own replies can be deleted.', [ 'status' => 403 ] );
                 }
                 $deleted = true;
@@ -656,9 +778,10 @@ class Shanuman_Visual_Annotation {
     }
 	
 	public function mark_pin_seen( $request ) {
-        $pin_id  = (int) $request->get_param( 'id' );
-        $user_id = get_current_user_id();
-        $seen_by = get_post_meta( $pin_id, '_shanuman_va_seen_by', true ) ?: [];
+        $pin_id          = (int) $request->get_param( 'id' );
+        $user_id         = get_current_user_id();
+        $include_replies = filter_var( $request->get_param( 'include_replies' ), FILTER_VALIDATE_BOOLEAN );
+        $seen_by         = get_post_meta( $pin_id, '_shanuman_va_seen_by', true ) ?: [];
         
         if ( ! is_array( $seen_by ) ) {
             $seen_by = [];
@@ -667,6 +790,24 @@ class Shanuman_Visual_Annotation {
         if ( ! in_array( $user_id, $seen_by, true ) ) {
             $seen_by[] = $user_id;
             update_post_meta( $pin_id, '_shanuman_va_seen_by', $seen_by );
+        }
+
+        if ( $include_replies ) {
+            $replies = get_post_meta( $pin_id, '_shanuman_va_replies', true );
+            if ( is_array( $replies ) && ! empty( $replies ) ) {
+                $changed = false;
+                foreach ( $replies as $idx => $reply ) {
+                    $r_seen = isset( $reply['seen_by'] ) && is_array( $reply['seen_by'] ) ? $reply['seen_by'] : [];
+                    if ( ! in_array( $user_id, $r_seen, true ) ) {
+                        $r_seen[]                  = $user_id;
+                        $replies[ $idx ]['seen_by'] = $r_seen;
+                        $changed                   = true;
+                    }
+                }
+                if ( $changed ) {
+                    update_post_meta( $pin_id, '_shanuman_va_replies', $replies );
+                }
+            }
         }
         return rest_ensure_response( [ 'success' => true ] );
     }
@@ -698,13 +839,38 @@ class Shanuman_Visual_Annotation {
             return new \WP_Error( 'not_found', 'Annotation not found.', [ 'status' => 404 ] );
         }
         $current_user_id = get_current_user_id();
-        if ( ! current_user_can( 'manage_options' ) && (int) $post->post_author !== $current_user_id ) {
+        if ( ! current_user_can( 'manage_options' ) && ( $current_user_id <= 0 || (int) $post->post_author !== $current_user_id ) ) {
             return new \WP_Error( 'forbidden', 'Only administrators or the pin author can delete this thread.', [ 'status' => 403 ] );
         }
         wp_delete_post( $post_id, true );
         $actor = $this->get_current_actor_name( $request );
         $this->log_action( "Feedback thread deleted (#{$post_id}) by {$actor}." );
         return rest_ensure_response( [ 'success' => true ] );
+    }
+
+    public function bulk_delete_annotations( $request ) {
+        $raw_ids = $request->get_param( 'ids' );
+        if ( ! is_array( $raw_ids ) || empty( $raw_ids ) ) {
+            return new \WP_Error( 'invalid_ids', 'No pin IDs provided.', [ 'status' => 400 ] );
+        }
+        $ids     = array_slice( array_values( array_unique( array_filter( array_map( 'absint', $raw_ids ) ) ) ), 0, 200 );
+        $deleted = [];
+        foreach ( $ids as $post_id ) {
+            $post = get_post( $post_id );
+            if ( $post && 'shanuman_pin' === $post->post_type ) {
+                wp_delete_post( $post_id, true );
+                $deleted[] = $post_id;
+            }
+        }
+        if ( ! empty( $deleted ) ) {
+            $actor = $this->get_current_actor_name( $request );
+            $count = count( $deleted );
+            $this->log_action( "Bulk deleted {$count} feedback thread(s) by {$actor}." );
+        }
+        return rest_ensure_response( [
+            'success' => true,
+            'deleted' => $deleted,
+        ] );
     }
 
     public function register_admin_menu() {
@@ -928,7 +1094,7 @@ class Shanuman_Visual_Annotation {
             'baseFontSize'   => 13,
         ] );
 
-        $css_ver = '1.0.6.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/css/admin-dashboard.css' );
+        $css_ver = '1.0.7.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/css/admin-dashboard.css' );
         wp_enqueue_style(
             'shanuman-va-admin-css',
             plugin_dir_url( __FILE__ ) . 'assets/css/admin-dashboard.css',
@@ -953,7 +1119,7 @@ class Shanuman_Visual_Annotation {
             return;
         }
 
-        $js_ver = '1.0.6.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/admin-dashboard.js' );
+        $js_ver = '1.0.7.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/admin-dashboard.js' );
         wp_enqueue_script( 'shanuman-va-admin-js', plugin_dir_url( __FILE__ ) . 'assets/js/admin-dashboard.js', [ 'wp-element', 'wp-components', 'wp-api-fetch' ], $js_ver, true );
         wp_localize_script( 'shanuman-va-admin-js', 'shanumanVaConfig', $admin_config );
         wp_enqueue_style( 'wp-components' );
@@ -967,7 +1133,7 @@ class Shanuman_Visual_Annotation {
         if ( ! $can_load ) {
             return;
         }
-        if ( is_archive() || is_search() || is_home() ) {
+        if ( is_archive() || is_search() || ( is_home() && ! is_front_page() ) ) {
             return;
         }
 
@@ -979,7 +1145,10 @@ class Shanuman_Visual_Annotation {
             isset( $_GET['fl_builder'] ) ||
             isset( $_GET['bricks'] ) ||
             isset( $_GET['ct_builder'] ) ||
+            isset( $_GET['oxygen_iframe'] ) ||
             isset( $_GET['vcv-action'] ) ||
+            isset( $_GET['vc_editable'] ) ||
+            isset( $_GET['kubio-preview'] ) ||
             isset( $_GET['siteorigin_panels_live_editor'] ) ||
             ( function_exists( 'is_customize_preview' ) && is_customize_preview() )
         ) {
@@ -987,7 +1156,7 @@ class Shanuman_Visual_Annotation {
         }
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-        $fe_ver = '1.0.6.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/frontend-overlay.js' );
+        $fe_ver = '1.0.7.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/frontend-overlay.js' );
         wp_enqueue_script( 'shanuman-va-frontend', plugin_dir_url( __FILE__ ) . 'assets/js/frontend-overlay.js', [], $fe_ver, true );
 
         $frontend_config = apply_filters( 'shanuman_va_frontend_config', [

@@ -271,10 +271,9 @@
 				dimBackdropNode = document.createElement( 'div' );
 				dimBackdropNode.id = 'shanuman-va-dim-backdrop';
 				dimBackdropNode.style.position = 'fixed';
-				dimBackdropNode.style.top = '0';
-				dimBackdropNode.style.left = '0';
-				dimBackdropNode.style.width = '100vw';
-				dimBackdropNode.style.height = '100vh';
+				dimBackdropNode.style.inset = '0';
+				dimBackdropNode.style.width = '100%';
+				dimBackdropNode.style.height = '100%';
 				dimBackdropNode.style.backgroundColor = `rgba(${ hexToRgb( dimColor ) }, ${ dimOpacity })`;
 				dimBackdropNode.style.zIndex = '999990';
 				dimBackdropNode.style.pointerEvents = 'auto';
@@ -300,7 +299,7 @@
 		if ( ! element || element.nodeType !== 1 ) {
 			return '';
 		}
-		if ( element.id && ! element.id.startsWith( 'shanuman-va-' ) ) {
+		if ( element.id && ! element.id.startsWith( 'shanuman-va-' ) && ! /["']/.test( element.id ) ) {
 			return `//*[@id="${ element.id }"]`;
 		}
 		const parts = [];
@@ -311,7 +310,7 @@
 				parts.unshift( '//body' );
 				break;
 			}
-			if ( current.id && ! current.id.startsWith( 'shanuman-va-' ) ) {
+			if ( current.id && ! current.id.startsWith( 'shanuman-va-' ) && ! /["']/.test( current.id ) ) {
 				parts.unshift( `//*[@id="${ current.id }"]` );
 				break;
 			}
@@ -755,15 +754,34 @@
 						shareUrl.searchParams.set( 'shanuman_va_open_pin', pinData.id );
 						const textToCopy = shareUrl.toString();
 
-						if ( navigator.clipboard && navigator.clipboard.writeText ) {
-							navigator.clipboard.writeText( textToCopy ).then( () => {
-								copyBtn.textContent = 'Copied!';
-								setTimeout( () => {
-									copyBtn.textContent = 'Copy Link';
-								}, 1800 );
+						const finishCopied = () => {
+							copyBtn.textContent = 'Copied!';
+							setTimeout( () => {
+								copyBtn.textContent = 'Copy Link';
+							}, 1800 );
+						};
+						if ( navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext ) {
+							navigator.clipboard.writeText( textToCopy ).then( finishCopied ).catch( () => {
+								copyBtn.textContent = 'Copy Failed';
+								setTimeout( () => { copyBtn.textContent = 'Copy Link'; }, 1800 );
 							} );
 						} else {
-							window.prompt( 'Copy Pin Link:', textToCopy );
+							try {
+								const ta = document.createElement( 'textarea' );
+								ta.value = textToCopy;
+								ta.setAttribute( 'readonly', '' );
+								ta.style.cssText = 'position:fixed;top:-9999px;opacity:0;';
+								document.body.appendChild( ta );
+								ta.select();
+								ta.setSelectionRange( 0, textToCopy.length );
+								const ok = document.execCommand( 'copy' );
+								document.body.removeChild( ta );
+								if ( ok ) {
+									finishCopied();
+								}
+							} catch ( err ) {
+								// Fallback silent no-op if clipboard is blocked
+							}
 						}
 					} );
 				}
@@ -1042,6 +1060,21 @@
 				saveBtn.textContent = 'Saving...';
 				isMutating = true;
 
+				const showSaveError = ( msg ) => {
+					let errEl = form.querySelector( '.shanuman-va-inline-error' );
+					if ( ! errEl ) {
+						errEl = document.createElement( 'div' );
+						errEl.className = 'shanuman-va-inline-error';
+						errEl.style.cssText = 'margin-top:8px;padding:7px 10px;border-radius:6px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;line-height:1.4;';
+						textarea.parentNode.insertBefore( errEl, textarea.nextSibling );
+					}
+					errEl.textContent = msg || 'Could not save comment. Please refresh and try again.';
+				};
+				const prevErr = form.querySelector( '.shanuman-va-inline-error' );
+				if ( prevErr ) {
+					prevErr.remove();
+				}
+
 				fetch( `${ cfg.restUrl }shanuman-va/v1/annotations`, {
 					method: 'POST',
 					headers: buildRestHeaders( { 'Content-Type': 'application/json' } ),
@@ -1055,7 +1088,18 @@
 						env: captureEnvironmentMeta(),
 					} ),
 				} )
-					.then( ( res ) => res.json() )
+					.then( ( res ) =>
+						res
+							.json()
+							.catch( () => ( {} ) )
+							.then( ( data ) => {
+								if ( ! res.ok || ( data && data.code && ! data.success ) ) {
+									const errMsg = ( data && data.message ) ? data.message : `Save failed (HTTP ${ res.status }). Please try again.`;
+									throw new Error( errMsg );
+								}
+								return data;
+							} )
+					)
 					.then( () => {
 						pin.remove();
 						form.remove();
@@ -1067,10 +1111,11 @@
 						isMutating = false;
 						loadExistingPins( false );
 					} )
-					.catch( () => {
+					.catch( ( err ) => {
 						isMutating = false;
 						saveBtn.disabled = false;
 						saveBtn.textContent = 'Save';
+						showSaveError( err && err.message ? err.message : 'Network error. Please try again.' );
 					} );
 			} );
 
@@ -1675,11 +1720,14 @@
 		}
 	} );
 
-	// Debounced resize handler to keep pins anchored responsively
+	// Debounced resize & layout-shift handler (keeps pins anchored across resizes & lazy-loaded images e.g. Smush Pro)
 	let resizeTimeout;
-	window.addEventListener( 'resize', () => {
+	function scheduleRepositionActivePins() {
 		clearTimeout( resizeTimeout );
 		resizeTimeout = setTimeout( () => {
+			if ( ! activePins.length ) {
+				return;
+			}
 			const origin = getBodyOffset();
 			activePins.forEach( ( p ) => {
 				if ( ! p.element || ! p.domNode || ! p.formNode ) {
@@ -1698,7 +1746,12 @@
 				}
 			} );
 		}, 150 );
-	} );
+	}
+	window.addEventListener( 'resize', scheduleRepositionActivePins );
+	if ( typeof window.ResizeObserver === 'function' && document.body ) {
+		const layoutObserver = new window.ResizeObserver( scheduleRepositionActivePins );
+		layoutObserver.observe( document.body );
+	}
 
 	createBottomRightToolbar();
 	createBottomLeftToolbar();

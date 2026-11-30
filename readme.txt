@@ -3,7 +3,7 @@ Contributors: shanuman
 Tags: visual feedback, website feedback, client feedback, annotation, bug tracking
 Requires at least: 5.8
 Tested up to: 7.1
-Stable tag: 1.0.6
+Stable tag: 1.0.7
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -67,6 +67,11 @@ Yes! The annotation overlay, Quick-Jump list, and floating toolbars are fully re
 5. Full-text paginated Activity Log recording every pin, reply, edit, and approval with full author attribution.
 
 == Changelog ==
+
+= 1.0.7 =
+* Forwarded `X-Shanuman-Guest-Session` fallback header natively on frontend REST requests for bulletproof Magic Link guest compatibility on managed Varnish/EasyWP hosting.
+* Added extensible admin header, menu, and dashboard widget title filters for White-Label Agency Branding integrations.
+* Refined responsive floating toolbar layout (`541px–820px`) to stay cleanly on a single row in split-screen and tablet viewports.
 
 = 1.0.6 =
 * Added native WordPress Admin Dashboard widget with clickable KPI tiles (Pending, Unread, Flagged, Approved) and a live list of the latest open threads.

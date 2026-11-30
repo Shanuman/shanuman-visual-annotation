@@ -388,14 +388,16 @@
 				confirmLabel: `Delete (${ targets.length })`,
 				onConfirm: () => {
 					setConfirmModal( null );
-					Promise.all(
-						targets.map( ( p ) =>
-							fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ p.id }`, {
-								method: 'DELETE',
-								headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
-							} )
-						)
-					).then( () => loadPins() );
+					fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/bulk-delete`, {
+						method: 'POST',
+						headers: {
+							'Content-Type': 'application/json',
+							'X-WP-Nonce': shanumanVaConfig.nonce,
+						},
+						body: JSON.stringify( { ids: targets.map( ( p ) => p.id ) } ),
+					} )
+						.then( () => loadPins() )
+						.catch( () => loadPins() );
 				},
 			} );
 		};
@@ -532,18 +534,14 @@
 			);
 			if ( ! parentUnread && ! unreadReplies.length ) return;
 
-			if ( parentUnread ) {
-				fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/seen`, {
-					method: 'POST',
-					headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
-				} ).catch( () => {} );
-			}
-			unreadReplies.forEach( ( r ) => {
-				fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/replies/${ r.id }/seen`, {
-					method: 'POST',
-					headers: { 'X-WP-Nonce': shanumanVaConfig.nonce },
-				} ).catch( () => {} );
-			} );
+			fetch( `${ shanumanVaConfig.restUrl }shanuman-va/v1/annotations/${ pinId }/seen`, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce': shanumanVaConfig.nonce,
+				},
+				body: JSON.stringify( { include_replies: true } ),
+			} ).catch( () => {} );
 
 			commitReadState(
 				pinId,
