@@ -3,7 +3,7 @@
  * Plugin Name: Shanuman Visual Annotation
  * Plugin URI: https://wordpress.org/plugins/shanuman-visual-annotation/
  * Description: Visual website feedback, client review & bug reporting for WordPress. Pin frontend comments onto any element with threaded replies & priority flags.
- * Version: 1.0.7
+ * Version: 1.1.0
  * Author: Shanuman
  * Author URI:
  * Text Domain: shanuman-visual-annotation
@@ -15,6 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
+require_once plugin_dir_path( __FILE__ ) . 'includes/class-modules.php';
+
 class Shanuman_Visual_Annotation {
 
     private static $instance = null;
@@ -24,6 +26,15 @@ class Shanuman_Visual_Annotation {
     const MAX_XPATH_LENGTH         = 1000;
     const MAX_URL_LENGTH           = 500;
     const MAX_TITLE_LENGTH         = 300;
+    const MODULES_OPTION           = Shanuman_VA_Modules::MODULES_OPTION;
+
+    public static function get_registered_modules() {
+        return Shanuman_VA_Modules::get_registered_modules();
+    }
+
+    public static function is_module_enabled( $module_id ) {
+        return Shanuman_VA_Modules::is_module_enabled( $module_id );
+    }
 
     public static function get_instance() {
         if ( null === self::$instance ) {
@@ -96,6 +107,7 @@ class Shanuman_Visual_Annotation {
     public function add_plugin_action_links( $links ) {
         $custom_links = [
             '<a href="' . admin_url( 'admin.php?page=shanuman-visual-annotations' ) . '">Dashboard</a>',
+            '<a href="' . admin_url( 'admin.php?page=shanuman-va-modules' ) . '">Modules</a>',
         ];
         return array_merge( $custom_links, $links );
     }
@@ -143,6 +155,9 @@ class Shanuman_Visual_Annotation {
     }
 
     public function log_action( $message ) {
+        if ( ! self::is_module_enabled( 'activity_log' ) ) {
+            return;
+        }
         $logs = get_option( 'shanuman_va_activity_log', [] );
         if ( ! is_array( $logs ) ) {
             $logs = [];
@@ -191,14 +206,18 @@ class Shanuman_Visual_Annotation {
         if ( ! current_user_can( 'edit_posts' ) ) return;
         settings_errors( 'shanuman_va_messages' );
         
-        $activity_logs = get_option( 'shanuman_va_activity_log', [] );
+        $show_activity_log = self::is_module_enabled( 'activity_log' );
+        $activity_logs     = $show_activity_log ? get_option( 'shanuman_va_activity_log', [] ) : [];
+        if ( ! is_array( $activity_logs ) ) {
+            $activity_logs = [];
+        }
         $per_page      = 20;
         $total_logs    = count( $activity_logs );
         $total_pages   = max( 1, ceil( $total_logs / $per_page ) );
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         $current_page  = isset( $_GET['log_page'] ) ? max( 1, min( $total_pages, absint( $_GET['log_page'] ) ) ) : 1;
         $offset        = ( $current_page - 1 ) * $per_page;
-        $paged_logs    = array_slice( $activity_logs, $offset, $per_page );
+        $paged_logs    = $show_activity_log ? array_slice( $activity_logs, $offset, $per_page ) : [];
         $current_user  = wp_get_current_user();
         $first_name    = ! empty( $current_user->first_name )
             ? $current_user->first_name
@@ -207,7 +226,7 @@ class Shanuman_Visual_Annotation {
             'shanuman_va_header_brand_logo_html',
             '<span class="shanuman-va-header-pin" aria-hidden="true"></span>'
         );
-        $default_badge = 'Core v1.0.7' . ( class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : '' );
+        $default_badge = 'Core v1.1.0' . ( class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : '' );
         $version_badge = apply_filters( 'shanuman_va_header_version_badge', $default_badge );
         $dashboard_sub = apply_filters( 'shanuman_va_dashboard_subtitle', 'Here are your items for today.' );
         ?>
@@ -230,9 +249,10 @@ class Shanuman_Visual_Annotation {
 
             <div id="shanuman-va-admin-app"><p>Loading dashboard...</p></div>
 
+            <?php if ( $show_activity_log ) : ?>
             <div class="shanuman-va-section-card">
                 <div class="shanuman-va-section-head">
-                    <h2>Activity Log (View-Only)</h2>
+                    <h2><?php echo esc_html( apply_filters( 'shanuman_va_activity_log_heading', class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? 'Activity Audit Log (CSV Export Available)' : 'Activity Log (View-Only)' ) ); ?></h2>
                     <?php do_action( 'shanuman_va_activity_log_header' ); ?>
                 </div>
                 <div class="shanuman-va-log-box">
@@ -264,6 +284,7 @@ class Shanuman_Visual_Annotation {
                     </div>
                 <?php endif; ?>
             </div>
+            <?php endif; ?>
 
             <?php if ( current_user_can( 'manage_options' ) ) : ?>
                 <div class="shanuman-va-section-card shanuman-va-danger-card">
@@ -480,7 +501,22 @@ class Shanuman_Visual_Annotation {
             ],
         ] );
 
+        // Modular Dashboard toggle endpoint (admins only)
+        register_rest_route( $namespace, '/modules/toggle', [
+            [
+                'methods'             => \WP_REST_Server::CREATABLE,
+                'callback'            => [ $this, 'toggle_module' ],
+                'permission_callback' => function () {
+                    return current_user_can( 'manage_options' );
+                },
+            ],
+        ] );
+
         do_action( 'shanuman_va_register_rest_routes', $namespace, $route, $this );
+    }
+
+    public function toggle_module( $request ) {
+        return Shanuman_VA_Modules::handle_toggle_request( $request, $this );
     }
 
     public static function normalize_priority( $raw ) {
@@ -885,10 +921,23 @@ class Shanuman_Visual_Annotation {
             'dashicons-format-chat',
             30
         );
+
+        add_submenu_page(
+            'shanuman-visual-annotations',
+            $page_title . ' — Modules',
+            'Modules',
+            'manage_options',
+            'shanuman-va-modules',
+            [ $this, 'render_modules_page' ]
+        );
+    }
+
+    public function render_modules_page() {
+        Shanuman_VA_Modules::render_page();
     }
 
     public function register_wp_dashboard_widget() {
-        if ( ! current_user_can( 'edit_posts' ) ) {
+        if ( ! current_user_can( 'edit_posts' ) || ! self::is_module_enabled( 'dashboard_widget' ) ) {
             return;
         }
         $widget_title = (string) apply_filters( 'shanuman_va_dashboard_widget_title', 'Shanuman Visual Annotation' );
@@ -1094,7 +1143,7 @@ class Shanuman_Visual_Annotation {
             'baseFontSize'   => 13,
         ] );
 
-        $css_ver = '1.0.7.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/css/admin-dashboard.css' );
+        $css_ver = '1.1.0.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/css/admin-dashboard.css' );
         wp_enqueue_style(
             'shanuman-va-admin-css',
             plugin_dir_url( __FILE__ ) . 'assets/css/admin-dashboard.css',
@@ -1119,7 +1168,7 @@ class Shanuman_Visual_Annotation {
             return;
         }
 
-        $js_ver = '1.0.7.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/admin-dashboard.js' );
+        $js_ver = '1.1.0.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/admin-dashboard.js' );
         wp_enqueue_script( 'shanuman-va-admin-js', plugin_dir_url( __FILE__ ) . 'assets/js/admin-dashboard.js', [ 'wp-element', 'wp-components', 'wp-api-fetch' ], $js_ver, true );
         wp_localize_script( 'shanuman-va-admin-js', 'shanumanVaConfig', $admin_config );
         wp_enqueue_style( 'wp-components' );
@@ -1156,7 +1205,7 @@ class Shanuman_Visual_Annotation {
         }
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-        $fe_ver = '1.0.7.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/frontend-overlay.js' );
+        $fe_ver = '1.1.0.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/frontend-overlay.js' );
         wp_enqueue_script( 'shanuman-va-frontend', plugin_dir_url( __FILE__ ) . 'assets/js/frontend-overlay.js', [], $fe_ver, true );
 
         $frontend_config = apply_filters( 'shanuman_va_frontend_config', [
@@ -1177,6 +1226,8 @@ class Shanuman_Visual_Annotation {
         ] );
 
         wp_localize_script( 'shanuman-va-frontend', 'shanumanVaConfig', $frontend_config );
+
+        do_action( 'shanuman_va_after_enqueue_frontend', $frontend_config );
     }
 }
 

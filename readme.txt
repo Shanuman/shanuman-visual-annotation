@@ -3,7 +3,7 @@ Contributors: shanuman
 Tags: visual feedback, website feedback, client feedback, annotation, bug tracking
 Requires at least: 5.8
 Tested up to: 7.1
-Stable tag: 1.0.7
+Stable tag: 1.1.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -24,10 +24,11 @@ Stop wrestling with messy spreadsheets, vague emails, and confusing annotated sc
 * **Power-User Keyboard Shortcuts:** Press `N` to drop a pin, `Shift+H` to toggle annotations, `F` for Focus Mode, `Esc` to close, and `Ctrl/Cmd+Enter` to submit comments or replies.
 * **Live Threaded Discussions & Priority Workflow:** Reply inline, edit or delete your own replies, cycle 3-level priority flags (`High`, `Medium`, `Low`), and Approve or Reopen feedback threads while preserving priority history for your audit trail.
 * **Focus Mode Dimming:** Spotlight active visual pins and threads on busy page layouts with one click.
-* **Centralised Dashboard, Instant Search & WP Dashboard Widget:** Review open threads right from your WordPress Dashboard homepage widget or jump into the full Annotations dashboard to filter by KPI or page, search across comments/replies/authors/devices, mark items read cleanly, bulk-delete (Administrators), and audit every action in the full-text paginated Activity Log.
+* **Centralised Dashboard, Instant Search & WP Dashboard Widget:** Review open threads right from your WordPress Dashboard homepage widget or jump into the full Annotations dashboard to filter by KPI or page, search across comments/replies/authors/devices, mark items read cleanly, bulk-delete (Administrators), and review actions in the paginated Activity Log.
+* **Zero-Load Modular Dashboard (`Annotations → Modules`):** Switch optional modules such as the WP Dashboard Widget and Activity Log on or off anytime. Disabled modules load zero hooks or scripts so your site stays fast and lightweight.
 
 ### Need Client Access Without WordPress Logins?
-The Free Core plugin includes unlimited pins, pages, and sites for your logged-in WordPress team (`edit_posts`). For agencies working with external clients, the optional **Shanuman Visual Annotation Pro** add-on unlocks passwordless **Magic Links**, custom agency brand colours and typography/pin sizing, **Lost & Found** orphaned pin recovery, one-click UTF-8 **CSV Audit Exports**, and password-protected page support.
+The Free Core plugin includes unlimited pins, pages, and sites for your logged-in WordPress team (`edit_posts`). For agencies working with external clients, the optional **Shanuman Visual Annotation Pro** add-on (a separate plugin) unlocks passwordless **Magic Links**, **White-Label Agency Branding**, custom colours and typography/pin sizing, **Lost & Found** orphaned pin recovery, one-click UTF-8 **CSV Audit Exports**, password-protected page support, and the optional **Push-to-Talk Voice Dictation** add-on for mobile and desktop reviewers.
 
 ### Zero Bloat & 100% Self-Hosted
 Every annotation stays privately inside your own WordPress database — never routed through third-party SaaS servers. The plugin is built with pure, native Vanilla JS and the native WordPress `wp.element` library, with zero heavy build tools, no Webpack, and no jQuery dependencies.
@@ -67,6 +68,11 @@ Yes! The annotation overlay, Quick-Jump list, and floating toolbars are fully re
 5. Full-text paginated Activity Log recording every pin, reply, edit, and approval with full author attribution.
 
 == Changelog ==
+
+= 1.1.0 =
+* Added the **Modules** dashboard (`Annotations → Modules`) with a zero-load module registry (`includes/class-modules.php`) and instant REST toggle switches (`POST /shanuman-va/v1/modules/toggle`).
+* Made the **WP Dashboard Widget** and **Activity Audit Log** toggleable modules—when disabled, they stop recording and skip loading completely so your site stays razor-light.
+* Added `shanuman_va_registered_modules`, `shanuman_va_after_enqueue_frontend`, `shanuman_va_module_toggled`, and `shanuman_va_hide_upsells` extensibility hooks for standalone add-ons such as Push-to-Talk Voice Dictation and Pro White-Label Mode.
 
 = 1.0.7 =
 * Forwarded `X-Shanuman-Guest-Session` fallback header natively on frontend REST requests for bulletproof Magic Link guest compatibility on managed Varnish/EasyWP hosting.
