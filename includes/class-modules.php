@@ -76,7 +76,7 @@ class Shanuman_VA_Modules {
 				'locked_on'    => $pro_active,
 				'default'      => $pro_active,
 				'settings_url' => $pro_active ? admin_url( 'admin.php?page=shanuman-va-pro-settings' ) : '',
-				'learn_url'    => 'https://visualannotation.com/pricing/',
+				'learn_url'    => 'https://www.visualannotation.com/pricing/',
 			],
 			'voice_directives' => [
 				'id'           => 'voice_directives',
@@ -93,7 +93,7 @@ class Shanuman_VA_Modules {
 				'learn_label'  => $pro_licensed ? 'Download in Account' : 'Learn More',
 				'addon_hint'   => $pro_licensed ? 'Free Pro Download' : 'Separate Plugin',
 				'settings_url' => '',
-				'learn_url'    => $pro_licensed ? 'https://visualannotation.com/account/' : 'https://visualannotation.com/pricing/',
+				'learn_url'    => $pro_licensed ? 'https://www.visualannotation.com/account/' : 'https://www.visualannotation.com/pricing/',
 			],
 			'mcp_bridge' => [
 				'id'           => 'mcp_bridge',
@@ -110,7 +110,7 @@ class Shanuman_VA_Modules {
 				'learn_label'  => $pro_licensed ? 'Download in Account' : 'Learn More',
 				'addon_hint'   => $pro_licensed ? 'Pro Add-On Download' : 'Separate Plugin',
 				'settings_url' => '',
-				'learn_url'    => $pro_licensed ? 'https://visualannotation.com/account/' : 'https://visualannotation.com/pricing/',
+				'learn_url'    => $pro_licensed ? 'https://www.visualannotation.com/account/' : 'https://www.visualannotation.com/pricing/',
 			],
 			'webhooks_team_sync' => [
 				'id'           => 'webhooks_team_sync',
@@ -125,7 +125,7 @@ class Shanuman_VA_Modules {
 				'learn_label'  => 'Learn More',
 				'addon_hint'   => 'Upcoming Add-On',
 				'settings_url' => '',
-				'learn_url'    => 'https://visualannotation.com/pricing/',
+				'learn_url'    => 'https://www.visualannotation.com/pricing/',
 			],
 		];
 

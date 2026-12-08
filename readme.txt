@@ -66,6 +66,7 @@ Yes! The annotation overlay, Quick-Jump list, and floating toolbars are fully re
 3. Live threaded discussion popup with aligned element highlighting, priority flag cycling, Approve, Copy Link, and Dashboard deep-link.
 4. Focus Mode dimming to spotlight active visual pins and threads on busy page layouts.
 5. Full-text paginated Activity Log recording every pin, reply, edit, and approval with full author attribution.
+6. Zero-load Modular Dashboard (Annotations → Modules) with instant REST switches for Core widgets, Activity Log, Voice Dictation, and MCP AI Bridge.
 
 == Changelog ==
 
