@@ -2,7 +2,7 @@
 Contributors: shanuman
 Tags: visual feedback, website feedback, client feedback, annotation, bug tracking
 Requires at least: 5.8
-Tested up to: 7.1
+Tested up to: 7.2
 Stable tag: 1.1.0
 Requires PHP: 7.4
 License: GPLv2 or later
