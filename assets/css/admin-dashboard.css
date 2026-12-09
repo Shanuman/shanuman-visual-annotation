@@ -865,10 +865,11 @@
 	box-shadow: 0 0 0 2px rgba(34, 113, 177, 0.16);
 }
 
-/* Generic Section Cards (Activity Log, Danger Zone, Pro Settings, Magic Links) */
+/* Generic Section Cards (Activity Log, Danger Zone, Pro Settings, Magic Links, MCP AI Bridge, Team Sync) */
 .shanuman-va-section-card {
 	background: #ffffff;
 	border: 1px solid var(--sva-border);
+	border-top: 3px solid var(--sva-primary, #2271b1);
 	border-radius: 14px;
 	padding: 22px 24px;
 	margin-top: 22px;
@@ -918,6 +919,7 @@
 
 .shanuman-va-danger-card {
 	border-color: #fecaca;
+	border-top: 3px solid var(--sva-alert, #d63638);
 	background: #fffafb;
 }
 

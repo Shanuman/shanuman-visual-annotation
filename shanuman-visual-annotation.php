@@ -677,6 +677,14 @@ class Shanuman_Visual_Annotation {
         $full_comment = $this->format_log_text( $comment );
         $page_ref     = $url ? " on {$url}" : '';
         $this->log_action( "New feedback thread created (#{$post_id}) by {$actor}{$page_ref}: \"{$full_comment}\"" );
+        do_action( 'shanuman_va_event', 'pin_created', $post_id, [
+            'actor'      => $actor,
+            'comment'    => $comment,
+            'url'        => $url,
+            'page_title' => $page_title,
+            'priority'   => 'none',
+            'status'     => 'saved',
+        ] );
 
         return rest_ensure_response( [ 'success' => true, 'id' => $post_id ] );
     }
@@ -686,6 +694,10 @@ class Shanuman_Visual_Annotation {
         update_post_meta( $post_id, '_shanuman_va_status', 'approved' );
         $actor = $this->get_current_actor_name( $request );
         $this->log_action( "Pin #{$post_id} approved by {$actor}." );
+        do_action( 'shanuman_va_event', 'pin_status_changed', $post_id, [
+            'actor'  => $actor,
+            'status' => 'approved',
+        ] );
         return rest_ensure_response( [ 'success' => true ] );
     }
 
@@ -694,6 +706,10 @@ class Shanuman_Visual_Annotation {
         update_post_meta( $post_id, '_shanuman_va_status', 'reopened' );
         $actor = $this->get_current_actor_name( $request );
         $this->log_action( "Pin #{$post_id} reopened by {$actor}." );
+        do_action( 'shanuman_va_event', 'pin_status_changed', $post_id, [
+            'actor'  => $actor,
+            'status' => 'reopened',
+        ] );
         return rest_ensure_response( [ 'success' => true ] );
     }
 
@@ -713,6 +729,10 @@ class Shanuman_Visual_Annotation {
         ];
         $next    = isset( $cycle[ $current ] ) ? $cycle[ $current ] : 'none';
         update_post_meta( $post_id, '_shanuman_va_flagged', $next );
+        do_action( 'shanuman_va_event', 'pin_priority_changed', $post_id, [
+            'actor'    => $this->get_current_actor_name( $request ),
+            'priority' => $next,
+        ] );
 
         return rest_ensure_response( [
             'success'  => true,
@@ -747,6 +767,10 @@ class Shanuman_Visual_Annotation {
 
         $full_reply = $this->format_log_text( $reply_text );
         $this->log_action( "Reply added to pin #{$pin_id} by {$author_name}: \"{$full_reply}\"" );
+        do_action( 'shanuman_va_event', 'pin_replied', $pin_id, [
+            'actor' => $author_name,
+            'reply' => $reply_text,
+        ] );
 
         return rest_ensure_response( [ 'success' => true, 'replies' => $replies ] );
     }
@@ -1198,6 +1222,8 @@ class Shanuman_Visual_Annotation {
             isset( $_GET['vcv-action'] ) ||
             isset( $_GET['vc_editable'] ) ||
             isset( $_GET['kubio-preview'] ) ||
+            isset( $_GET['breakdance_iframe'] ) ||
+            isset( $_GET['brizy-edit'] ) ||
             isset( $_GET['siteorigin_panels_live_editor'] ) ||
             ( function_exists( 'is_customize_preview' ) && is_customize_preview() )
         ) {
