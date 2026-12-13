@@ -36,7 +36,8 @@
 	const responsiveStyle = document.createElement( 'style' );
 	responsiveStyle.innerHTML = `
 		#shanuman-va-toolbar-dock { position: fixed !important; bottom: 20px !important; left: 20px !important; right: 20px !important; z-index: 999999 !important; display: flex !important; justify-content: space-between !important; align-items: center !important; gap: 12px !important; pointer-events: none !important; box-sizing: border-box !important; }
-		#shanuman-va-bottom-left-toolbar, #shanuman-va-bottom-right-toolbar { position: static !important; pointer-events: none !important; display: flex !important; flex-wrap: wrap !important; gap: 10px !important; align-items: center !important; }
+		#shanuman-va-bottom-left-toolbar, #shanuman-va-bottom-right-toolbar { position: static !important; pointer-events: none !important; display: flex; flex-wrap: wrap !important; gap: 10px !important; align-items: center !important; }
+		#shanuman-va-toolbar-dock.shanuman-va-hidden #shanuman-va-bottom-right-toolbar { display: none !important; }
 		#shanuman-va-bottom-left-toolbar > *, #shanuman-va-bottom-right-toolbar > * { pointer-events: auto !important; }
 		@media (max-width: 820px) and (min-width: 541px) {
 			#shanuman-va-toolbar-dock { bottom: 14px !important; left: 12px !important; right: 12px !important; gap: 6px !important; flex-direction: row !important; justify-content: space-between !important; }
@@ -1485,9 +1486,13 @@
 			isOverlayVisible = ! isOverlayVisible;
 			mastBtn.textContent = isOverlayVisible ? 'Hide Annotations' : 'Show Annotations';
 
+			const dockEl  = document.getElementById( 'shanuman-va-toolbar-dock' );
 			const rightTb = document.getElementById( 'shanuman-va-bottom-right-toolbar' );
+			if ( dockEl ) {
+				dockEl.classList.toggle( 'shanuman-va-hidden', ! isOverlayVisible );
+			}
 			if ( rightTb ) {
-				rightTb.style.display = isOverlayVisible ? 'flex' : 'none';
+				rightTb.style.setProperty( 'display', isOverlayVisible ? 'flex' : 'none', 'important' );
 			}
 			dimBtn.style.display = isOverlayVisible ? 'inline-block' : 'none';
 			jumpBtn.style.display = isOverlayVisible ? 'inline-block' : 'none';

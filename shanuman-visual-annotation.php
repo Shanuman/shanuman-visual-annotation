@@ -564,8 +564,8 @@ class Shanuman_Visual_Annotation {
             'post_status'    => 'any',
         ];
 
-        // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
         if ( ! empty( $meta_query ) ) {
+            // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Scoped to relative page URL meta lookup.
             $args['meta_query'] = $meta_query;
         }
 
@@ -1091,19 +1091,19 @@ class Shanuman_Visual_Annotation {
         <div class="sva-dw-wrap">
             <div class="sva-dw-grid">
                 <a class="sva-dw-kpi" href="<?php echo esc_url( add_query_arg( 'tab', 'pending', $dashboard_url ) ); ?>">
-                    <strong style="color:<?php echo $primary; ?>;"><?php echo (int) $pending; ?></strong>
+                    <strong style="color:<?php echo esc_attr( $primary ); ?>;"><?php echo (int) $pending; ?></strong>
                     <span>Pending</span>
                 </a>
                 <a class="sva-dw-kpi" href="<?php echo esc_url( add_query_arg( 'tab', 'unread', $dashboard_url ) ); ?>">
-                    <strong style="color:<?php echo $unread > 0 ? $alert : '#0f172a'; ?>;"><?php echo (int) $unread; ?></strong>
+                    <strong style="color:<?php echo esc_attr( $unread > 0 ? $alert : '#0f172a' ); ?>;"><?php echo (int) $unread; ?></strong>
                     <span>Unread</span>
                 </a>
                 <a class="sva-dw-kpi" href="<?php echo esc_url( add_query_arg( 'tab', 'flagged', $dashboard_url ) ); ?>">
-                    <strong style="color:<?php echo $flagged > 0 ? $alert : '#0f172a'; ?>;"><?php echo (int) $flagged; ?></strong>
+                    <strong style="color:<?php echo esc_attr( $flagged > 0 ? $alert : '#0f172a' ); ?>;"><?php echo (int) $flagged; ?></strong>
                     <span>Flagged</span>
                 </a>
                 <a class="sva-dw-kpi" href="<?php echo esc_url( add_query_arg( 'tab', 'resolved', $dashboard_url ) ); ?>">
-                    <strong style="color:<?php echo $accent; ?>;"><?php echo (int) $approved; ?></strong>
+                    <strong style="color:<?php echo esc_attr( $accent ); ?>;"><?php echo (int) $approved; ?></strong>
                     <span>Approved</span>
                 </a>
             </div>
@@ -1122,18 +1122,18 @@ class Shanuman_Visual_Annotation {
                             <div class="sva-dw-row-main">
                                 <div class="sva-dw-row-meta">
                                     <?php if ( $pri_color ) : ?>
-                                        <span class="sva-dw-dot" style="background:<?php echo $pri_color; ?>;" title="<?php echo esc_attr( ucfirst( $item['priority'] ) . ' Priority' ); ?>"></span>
+                                        <span class="sva-dw-dot" style="background:<?php echo esc_attr( $pri_color ); ?>;" title="<?php echo esc_attr( ucfirst( $item['priority'] ) . ' Priority' ); ?>"></span>
                                     <?php endif; ?>
                                     <strong>#<?php echo (int) $item['id']; ?></strong>
                                     <span class="sva-dw-pill"><?php echo esc_html( $item['page_label'] ); ?></span>
                                     <span><?php echo esc_html( $item['author_name'] ); ?></span>
                                     <?php if ( $item['unread'] ) : ?>
-                                        <span style="background:<?php echo $alert; ?>;color:#ffffff;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;">New</span>
+                                        <span style="background:<?php echo esc_attr( $alert ); ?>;color:#ffffff;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;">New</span>
                                     <?php endif; ?>
                                 </div>
                                 <div class="sva-dw-snippet"><?php echo esc_html( $item['comment'] ); ?></div>
                             </div>
-                            <span class="sva-dw-go" style="color:<?php echo $primary; ?>;">Open &rarr;</span>
+                            <span class="sva-dw-go" style="color:<?php echo esc_attr( $primary ); ?>;">Open &rarr;</span>
                         </a>
                     <?php endforeach; ?>
                 </div>
