@@ -3,7 +3,7 @@ Contributors: shanuman
 Tags: visual feedback, website feedback, client feedback, annotation, bug tracking
 Requires at least: 5.8
 Tested up to: 7.2
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -69,6 +69,11 @@ Yes! The annotation overlay, Quick-Jump list, and floating toolbars are fully re
 6. Zero-load Modular Dashboard (Annotations → Modules) with instant REST switches for Core widgets, Activity Log, Voice Dictation, and MCP AI Bridge.
 
 == Changelog ==
+
+= 1.1.1 =
+* Harmonised WP Admin page header, badge typography, and Modular Dashboard card styling across the Shanuman Labs plugin suite.
+* Updated Modular Dashboard informational links to the unified `www.shanumanlabs.com` documentation and account portal.
+* Improved frontend overlay pinning stability, REST guest-session handling, and WordPress 7.2 compatibility.
 
 = 1.1.0 =
 * Added the **Modules** dashboard (`Annotations → Modules`) with a zero-load module registry (`includes/class-modules.php`) and instant REST toggle switches (`POST /shanuman-va/v1/modules/toggle`).

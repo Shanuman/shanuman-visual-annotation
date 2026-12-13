@@ -3,9 +3,9 @@
  * Plugin Name: Shanuman Visual Annotation
  * Plugin URI: https://wordpress.org/plugins/shanuman-visual-annotation/
  * Description: Visual website feedback, client review & bug reporting for WordPress. Pin frontend comments onto any element with threaded replies & priority flags.
- * Version: 1.1.0
- * Author: Shanuman
- * Author URI:
+ * Version: 1.1.1
+ * Author: Shanuman Labs
+ * Author URI: https://www.shanumanlabs.com/
  * Text Domain: shanuman-visual-annotation
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -226,7 +226,7 @@ class Shanuman_Visual_Annotation {
             'shanuman_va_header_brand_logo_html',
             '<span class="shanuman-va-header-pin" aria-hidden="true"></span>'
         );
-        $default_badge = 'Core v1.1.0' . ( class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : '' );
+        $default_badge = 'Core v1.1.1' . ( class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : '' );
         $version_badge = apply_filters( 'shanuman_va_header_version_badge', $default_badge );
         $dashboard_sub = apply_filters( 'shanuman_va_dashboard_subtitle', 'Here are your items for today.' );
         ?>
@@ -1167,7 +1167,7 @@ class Shanuman_Visual_Annotation {
             'baseFontSize'   => 13,
         ] );
 
-        $css_ver = '1.1.0.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/css/admin-dashboard.css' );
+        $css_ver = '1.1.1.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/css/admin-dashboard.css' );
         wp_enqueue_style(
             'shanuman-va-admin-css',
             plugin_dir_url( __FILE__ ) . 'assets/css/admin-dashboard.css',
@@ -1192,7 +1192,7 @@ class Shanuman_Visual_Annotation {
             return;
         }
 
-        $js_ver = '1.1.0.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/admin-dashboard.js' );
+        $js_ver = '1.1.1.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/admin-dashboard.js' );
         wp_enqueue_script( 'shanuman-va-admin-js', plugin_dir_url( __FILE__ ) . 'assets/js/admin-dashboard.js', [ 'wp-element', 'wp-components', 'wp-api-fetch' ], $js_ver, true );
         wp_localize_script( 'shanuman-va-admin-js', 'shanumanVaConfig', $admin_config );
         wp_enqueue_style( 'wp-components' );
@@ -1231,7 +1231,7 @@ class Shanuman_Visual_Annotation {
         }
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-        $fe_ver = '1.1.0.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/frontend-overlay.js' );
+        $fe_ver = '1.1.1.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/frontend-overlay.js' );
         wp_enqueue_script( 'shanuman-va-frontend', plugin_dir_url( __FILE__ ) . 'assets/js/frontend-overlay.js', [], $fe_ver, true );
 
         $frontend_config = apply_filters( 'shanuman_va_frontend_config', [
