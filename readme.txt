@@ -3,7 +3,7 @@ Contributors: shanuman
 Tags: visual feedback, website feedback, client feedback, annotation, bug tracking
 Requires at least: 5.8
 Tested up to: 7.2
-Stable tag: 1.1.1
+Stable tag: 1.1.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -69,6 +69,10 @@ Yes! The annotation overlay, Quick-Jump list, and floating toolbars are fully re
 6. Zero-load Modular Dashboard (Annotations → Modules) with instant REST switches for Core widgets, Activity Log, Voice Dictation, and MCP AI Bridge.
 
 == Changelog ==
+
+= 1.1.2 =
+* Added a native WordPress admin sidebar notification count bubble next to **Annotations** showing the live count of pending/unresolved annotation pins at a glance across wp-admin (fully compatible with Pro White-Label Agency Branding).
+* Added `Requires at least` and `Requires PHP` plugin header metadata for WordPress.org compliance.
 
 = 1.1.1 =
 * Harmonised WP Admin page header, badge typography, and Modular Dashboard card styling across the Shanuman Labs plugin suite.

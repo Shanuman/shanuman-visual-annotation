@@ -3,7 +3,9 @@
  * Plugin Name: Shanuman Visual Annotation
  * Plugin URI: https://wordpress.org/plugins/shanuman-visual-annotation/
  * Description: Visual website feedback, client review & bug reporting for WordPress. Pin frontend comments onto any element with threaded replies & priority flags.
- * Version: 1.1.1
+ * Version: 1.1.2
+ * Requires at least: 5.8
+ * Requires PHP: 7.4
  * Author: Shanuman Labs
  * Author URI: https://www.shanumanlabs.com/
  * Text Domain: shanuman-visual-annotation
@@ -48,6 +50,7 @@ class Shanuman_Visual_Annotation {
         add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_frontend_assets' ] );
         add_action( 'rest_api_init', [ $this, 'register_api_endpoints' ] );
         add_action( 'admin_menu', [ $this, 'register_admin_menu' ] );
+        add_action( 'admin_menu', [ $this, 'inject_pending_menu_bubble' ], 99 );
         add_action( 'wp_dashboard_setup', [ $this, 'register_wp_dashboard_widget' ] );
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_admin_assets' ] );
         add_action( 'admin_init', [ $this, 'handle_reset_action' ] );
@@ -226,7 +229,7 @@ class Shanuman_Visual_Annotation {
             'shanuman_va_header_brand_logo_html',
             '<span class="shanuman-va-header-pin" aria-hidden="true"></span>'
         );
-        $default_badge = 'Core v1.1.1' . ( class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : '' );
+        $default_badge = 'Core v1.1.2' . ( class_exists( 'Shanuman_Visual_Annotation_Pro' ) ? ' + Pro Active' : '' );
         $version_badge = apply_filters( 'shanuman_va_header_version_badge', $default_badge );
         $dashboard_sub = apply_filters( 'shanuman_va_dashboard_subtitle', 'Here are your items for today.' );
         ?>
@@ -956,6 +959,50 @@ class Shanuman_Visual_Annotation {
         );
     }
 
+    /**
+     * Counts all non-approved (pending/open) visual annotation pins.
+     */
+    public function get_pending_pin_count() {
+        $ids = get_posts( [
+            'post_type'      => 'shanuman_pin',
+            'post_status'    => 'any',
+            'posts_per_page' => -1,
+            'fields'         => 'ids',
+            // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Scoped to lightweight shanuman_pin CPT ID count.
+            'meta_query'     => [
+                'relation' => 'OR',
+                [ 'key' => '_shanuman_va_status', 'compare' => 'NOT EXISTS' ],
+                [ 'key' => '_shanuman_va_status', 'value' => 'approved', 'compare' => '!=' ],
+            ],
+        ] );
+        return is_array( $ids ) ? count( $ids ) : 0;
+    }
+
+    /**
+     * Appends a native WordPress count bubble next to "Annotations" in the left
+     * admin sidebar whenever there are pending/unresolved annotation pins.
+     */
+    public function inject_pending_menu_bubble() {
+        if ( ! current_user_can( 'edit_posts' ) ) {
+            return;
+        }
+        $pending = $this->get_pending_pin_count();
+        if ( $pending < 1 ) {
+            return;
+        }
+        global $menu;
+        if ( ! is_array( $menu ) ) {
+            return;
+        }
+        foreach ( $menu as $idx => $item ) {
+            if ( isset( $item[2] ) && 'shanuman-visual-annotations' === $item[2] ) {
+                $bubble           = ' <span class="update-plugins count-' . (int) $pending . '" title="' . esc_attr( sprintf( '%d pending annotation pin(s)', $pending ) ) . '"><span class="plugin-count">' . (int) $pending . '</span></span>';
+                $menu[ $idx ][0] .= $bubble; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+                break;
+            }
+        }
+    }
+
     public function render_modules_page() {
         Shanuman_VA_Modules::render_page();
     }
@@ -1167,7 +1214,7 @@ class Shanuman_Visual_Annotation {
             'baseFontSize'   => 13,
         ] );
 
-        $css_ver = '1.1.1.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/css/admin-dashboard.css' );
+        $css_ver = '1.1.2.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/css/admin-dashboard.css' );
         wp_enqueue_style(
             'shanuman-va-admin-css',
             plugin_dir_url( __FILE__ ) . 'assets/css/admin-dashboard.css',
@@ -1192,7 +1239,7 @@ class Shanuman_Visual_Annotation {
             return;
         }
 
-        $js_ver = '1.1.1.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/admin-dashboard.js' );
+        $js_ver = '1.1.2.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/admin-dashboard.js' );
         wp_enqueue_script( 'shanuman-va-admin-js', plugin_dir_url( __FILE__ ) . 'assets/js/admin-dashboard.js', [ 'wp-element', 'wp-components', 'wp-api-fetch' ], $js_ver, true );
         wp_localize_script( 'shanuman-va-admin-js', 'shanumanVaConfig', $admin_config );
         wp_enqueue_style( 'wp-components' );
@@ -1231,7 +1278,7 @@ class Shanuman_Visual_Annotation {
         }
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-        $fe_ver = '1.1.1.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/frontend-overlay.js' );
+        $fe_ver = '1.1.2.' . filemtime( plugin_dir_path( __FILE__ ) . 'assets/js/frontend-overlay.js' );
         wp_enqueue_script( 'shanuman-va-frontend', plugin_dir_url( __FILE__ ) . 'assets/js/frontend-overlay.js', [], $fe_ver, true );
 
         $frontend_config = apply_filters( 'shanuman_va_frontend_config', [
